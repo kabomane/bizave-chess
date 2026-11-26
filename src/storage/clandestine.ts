@@ -3,7 +3,7 @@ import type { Table } from 'dexie'
 import type { Color } from '../chess/engine'
 import type { SportResponse } from '../chess/clandestine.worker'
 import {
-  advanceClandestineMarket, clandestineBetBalance, CLANDESTINE_BET_LEAD, CLANDESTINE_DAY, CLANDESTINE_NOTICE, createClandestineMatch,
+  advanceClandestineMarket, CLANDESTINE_DAY, CLANDESTINE_NOTICE, createClandestineMatch,
   hasClandestineAudience, planClandestineDay, publicClandestineMatch, releasedMoveCount, settleClandestine,
   type ClandestineMatch, type ClandestineSchedule, type SportJob,
 } from '../game/clandestine'
@@ -13,7 +13,7 @@ import type { Profile } from '../game/model'
 
 type BetCommand = { name: 'clandestineBet'; id: string; side: Color; stake: number; request: string }
 type ViewerCommand = { name: 'clandestineWatch' | 'clandestineAcknowledge'; id: string }
-export type ClandestineCommand = BetCommand | ViewerCommand | { name: 'clandestineTest' }
+export type ClandestineCommand = BetCommand | ViewerCommand
 
 // With 96 possible pawn moves and 30 captures, the draw policy bounds the gap between zeroing moves.
 const MAX_SPORT_DURATION = (96 + 30 + 1) * 100 * 9500
@@ -88,7 +88,7 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
       const timeline = match.timeline
       if (!timeline && !match.failed) {
         const { id, elo, sportSeed, timingSeed, sportVersion, appearanceSeed } = match
-        jobs.push({ job: { id, elo, sportSeed, timingSeed, sportVersion, appearanceSeed }, affectsWallet: !!match.player && !match.test, started })
+        jobs.push({ job: { id, elo, sportSeed, timingSeed, sportVersion, appearanceSeed }, affectsWallet: !!match.player, started })
       }
       if (!started || (!match.failed && (!timeline || time < match.startAt + timeline.elapsed))) {
         observing ||= started
@@ -98,7 +98,7 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
       const outcome = timeline?.outcome ?? 'void'
       const reason = timeline?.reason ?? 'Incident technique'
       const recap = settleClandestine(match, outcome, reason, time)
-      if (recap && !match.test) {
+      if (recap) {
         const balance = BigInt(wallet.coins) + recap.delta
         if (!Number.isSafeInteger(Number(balance))) throw new Error('Solde clandestin hors capacité.')
         wallet.coins = Number(balance)
@@ -170,20 +170,6 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
     })
   }
 
-  function startTest() {
-    return db.transaction('rw', tables, async () => {
-      const clock = await scheduler.get(key)
-      const now = logicalTime(clock?.observedAt ?? 0, Date.now())
-      const match = newMatch(now + 60_000 + CLANDESTINE_BET_LEAD)
-      match.test = true
-      match.revealAt = now
-      match.betCloseAt = now + 60_000
-      advanceClandestineMarket(match, now)
-      await matches.add(match)
-      return { changed: true, audio: 'tap' as const, clandestineTestId: match.id }
-    })
-  }
-
   async function applyBet(wallet: Pick<Profile, 'coins'>, command: BetCommand, now: number) {
     const match = await matches.get(command.id)
     if (!match) return { changed: false, message: 'Cette rencontre est terminée.' }
@@ -193,10 +179,10 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
     if (side !== 'w' && side !== 'b') return { changed: false, message: 'Choisis un camp.' }
     if (match.player && side !== match.player.side) return { changed: false, message: 'Tu peux ajouter des jetons sur le camp que tu as choisi.' }
     if (!Number.isSafeInteger(stake) || stake <= 0) return { changed: false, message: 'Saisis un nombre entier de jetons.' }
-    if (stake > clandestineBetBalance(wallet.coins, match)) return { changed: false, message: 'Ton solde ne suffit plus.' }
+    if (stake > wallet.coins) return { changed: false, message: 'Ton solde ne suffit plus.' }
     const totalStake = (match.player?.stake ?? 0) + stake
     if (!Number.isSafeInteger(totalStake)) return { changed: false, message: 'La mise totale dépasse la limite de stockage.' }
-    if (!match.test) wallet.coins -= stake
+    wallet.coins -= stake
     match.player = { side, stake: totalStake, requests: [...(match.player?.requests ?? []), request] }
     match.totals[side] += BigInt(stake)
     await matches.put(match)
@@ -227,7 +213,7 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
     return frame && clandestinePosition(frame.timeline, frame.elapsed, frame.appearanceSeed, frame.sportVersion)
   }
 
-  return { tables, advance, prepare, synchronize, startTest, applyViewer, applyBet, readPublic, readFrame }
+  return { tables, advance, prepare, synchronize, applyViewer, applyBet, readPublic, readFrame }
 }
 
 function newMatch(startAt: number) {

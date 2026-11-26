@@ -38,7 +38,7 @@ export function Header({ children, back }: { children: ReactNode; back?: Screen 
     {back && <button className="icon-btn -ml-3" type="button" onClick={() => go(back)} aria-label="Retour"><Icon name="back" /></button>}
     <div className="min-w-0 flex-1">{children}</div>
     <button className={`bal num ${coinBalance < 0 ? 'neg' : ''}`} type="button" onClick={() => go('shop')}
-      aria-label={coinBalance === Infinity ? 'Solde illimité' : 'Solde ' + balance(coinBalance) + ' jetons'}>
+      aria-label={'Solde ' + balance(coinBalance) + ' jetons'}>
       <Price>{balance(coinBalance)}</Price>
     </button>
   </header>

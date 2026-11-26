@@ -124,5 +124,4 @@ export interface Save extends Profile {
 export interface Settings {
   theme: 'system' | 'light' | 'dark'
   sound: boolean
-  devMode: boolean
 }

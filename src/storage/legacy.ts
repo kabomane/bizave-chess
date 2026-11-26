@@ -2,6 +2,16 @@ import engine, { type Position } from '../chess/engine'
 import { CONFIG, cost, matchBot, VARIANTS, type Variant } from '../game/config'
 import type { Game, History, Loss, Marker, Piece, Save, Settings, Summary } from '../game/model'
 
+const legacySaveKey = 'chessproject.save.v1'
+
+export function discardLegacySave() {
+  try {
+    localStorage.removeItem(legacySaveKey)
+  } catch {
+    // IndexedDB has already stored the new save if localStorage is unavailable.
+  }
+}
+
 function readLegacy<T>(key: string): T | null {
   try {
     return JSON.parse(localStorage.getItem(key) ?? 'null') as T | null
@@ -50,7 +60,7 @@ function normalizeRepetitions(reps: Record<string, number>) {
 }
 
 export function migrateSave(fresh: Save): Save {
-  const old = readLegacy<OldSave>('chessproject.save.v1')
+  const old = readLegacy<OldSave>(legacySaveKey)
   if (old?.v !== 1 || !Array.isArray(old.pieces) || !old.stats) return fresh
   const pieces = old.pieces
     .filter(piece => piece.status === 'reserve' || piece.status === 'engaged')

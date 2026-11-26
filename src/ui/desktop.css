@@ -42,12 +42,8 @@
     gap: clamp(24px, 3vw, 42px);
   }
   .desktop-split > * { min-width: 0; }
-  .home-layout { grid-template-areas: "main activity" "army activity"; row-gap: 0; }
-  .home-main { grid-area: main; }
-  .home-army { grid-area: army; }
-  .home-activity { grid-area: activity; }
   .home-activity:empty { display: none; }
-  .home-layout:has(.home-activity:empty) { grid-template-areas: "main army"; }
+  .home-layout:has(.home-activity:empty) .home-left { display: contents; }
   .home-layout:has(.home-activity:empty) .home-army .sec { margin-top: 0; }
   .home-main .hero { padding: 32px; }
   .home-main .hero .name { font-size: 62px; }
@@ -55,7 +51,7 @@
   .home-main .hero .meta { flex-wrap: wrap; }
   .home-main .hero .acts { max-width: 330px; }
   .home-army .armystrip .rank { max-width: 340px; margin-inline: auto; }
-  .home-activity > :first-child .sec { margin-top: 0; }
+  .home-activity > :first-child .sec, .home-activity > .sec:first-child { margin-top: 0; }
 
   .profile-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .profile-assets { grid-column: auto; }

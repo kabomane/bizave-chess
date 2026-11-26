@@ -4,7 +4,6 @@ import { seededRandom } from './economy'
 export const CLANDESTINE_DAY = 86_400_000
 export const CLANDESTINE_NOTICE = 25 * 60_000
 export const CLANDESTINE_BET_LEAD = 2 * 60_000
-export const CLANDESTINE_TEST_BALANCE = 30
 export const SPORT_VERSION = 2
 export const CLANDESTINE_TIERS = [[1000, 1199], [1200, 1399], [1400, 1599], [1600, 1799], [1800, 2000]] as const
 export const TIER_NAMES = ['I', 'II', 'III', 'IV', 'V'] as const
@@ -25,7 +24,6 @@ export type ClandestineRecap = {
 export type ClandestineMatch = SportJob & {
   rulesVersion: 1; tier: number; revealAt: number; betCloseAt: number; startAt: number;
   appearanceSeed?: number;
-  test?: true;
   phase: 'hidden' | 'open' | 'locked' | 'live' | 'settled';
   botSeed: number; tieSeed: number; botCount: number; traffic: number;
   totals: MarketTotals; counts: Camps<number>; profiles: number[]; events: BotBet[];
@@ -35,13 +33,8 @@ export type ClandestineMatch = SportJob & {
 export type ClandestineSchedule = { lastGeneratedDay: number; nextEligibleStartAt: number; observedAt: number }
 export type PublicClandestineMatch = {
   id: string; tier: number; startAt: number; betCloseAt: number;
-  test?: true;
   phase: 'open' | 'locked' | 'live' | 'settled'; totals: MarketTotals;
   player?: Pick<PlayerBet, 'side' | 'stake'>; recap?: ClandestineRecap; result?: ClandestineMatch['result'];
-}
-
-export function clandestineBetBalance(wallet: number, match: Pick<PublicClandestineMatch, 'test' | 'player'>) {
-  return match.test ? CLANDESTINE_TEST_BALANCE - (match.player?.stake ?? 0) : wallet
 }
 
 function randomInt(random: () => number, min: number, max: number) {
@@ -233,9 +226,8 @@ export function settleClandestine(match: ClandestineMatch, outcome: SportOutcome
 
 export function publicClandestineMatch(match: ClandestineMatch): PublicClandestineMatch | undefined {
   if (match.phase === 'hidden' || (match.phase === 'settled' && !hasClandestineAudience(match))) return undefined
-  const { id, tier, startAt, betCloseAt, phase, totals, player, recap, result, test } = match
-  return { id, tier, startAt, betCloseAt, phase, totals, player: player && { side: player.side, stake: player.stake }, recap, result,
-    ...(test && { test }) }
+  const { id, tier, startAt, betCloseAt, phase, totals, player, recap, result } = match
+  return { id, tier, startAt, betCloseAt, phase, totals, player: player && { side: player.side, stake: player.stake }, recap, result }
 }
 
 export function hasClandestineAudience(match: ClandestineMatch) {

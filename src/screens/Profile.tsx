@@ -1,13 +1,16 @@
+import { useState } from 'react'
 import { isCollection } from '../game/config'
 import { inventoryValue } from '../game/economy'
 import type { Settings } from '../game/model'
 import { Header, useApp } from '../ui/context'
+import { FullScreen } from '../ui/FullScreen'
 import { formatCoins, HistoryRow, Price, Section } from '../ui/primitives'
 
 const appearances: [Settings['theme'], string][] = [['system', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']]
 
 export function Profile() {
-  const { save, settings, setSettings, showReceipt, busy, run } = useApp()
+  const { save, settings, setSettings, showReceipt, busy, run, clearError } = useApp()
+  const [confirmReset, setConfirmReset] = useState(false)
   const stats = save.stats
   const collection = save.pieces.filter(piece => isCollection(piece.variant)).length
   const winRate = stats.games ? Math.round(stats.wins / stats.games * 100) : 0
@@ -61,14 +64,18 @@ export function Profile() {
           <button className="row" type="button" role="switch" aria-checked={settings.sound} onClick={() => setSettings({ sound: !settings.sound })}>
             <div className="grow">Sons</div><span className={`switch ${settings.sound ? 'on' : ''}`} />
           </button>
-          <button className="row" type="button" role="switch" aria-checked={settings.devMode} onClick={() => setSettings({ devMode: !settings.devMode })}>
-            <div className="grow">Mode dev<div className="s">Jetons illimités</div></div><span className={`switch ${settings.devMode ? 'on' : ''}`} />
-          </button>
-          <button className="row" type="button" disabled={busy} onClick={() => void run({ name: 'clandestineTest' })}>
-            <div className="grow">Déclencher une partie clandestine<div className="s">30 jetons de test</div></div>
+          <button className="row neg" type="button" disabled={busy} onClick={() => { clearError(); setConfirmReset(true) }}>
+            Réinitialiser la sauvegarde
           </button>
         </div>
       </section>
     </div>
+    {confirmReset && <FullScreen title="Réinitialiser la sauvegarde ?" close={busy ? undefined : () => setConfirmReset(false)}>
+      <p className="detail-meta">Ton classement, tes jetons, ta collection, ton historique et tes mises clandestines seront effacés de ce navigateur. Cette action est irréversible.</p>
+      <div className="acts">
+        <button className="btn line block" type="button" disabled={busy} onClick={() => { clearError(); setConfirmReset(false) }}>Annuler</button>
+        <button className="btn danger block" type="button" disabled={busy} onClick={() => void run({ name: 'resetSave' })}>Tout effacer</button>
+      </div>
+    </FullScreen>}
   </>
 }

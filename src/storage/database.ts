@@ -9,7 +9,7 @@ import { availableNpcOffer, freshMarket, makeListing, marketHasUpdates, offerExp
 import { beginMatch, finished, makeLineup, playMove, settleMatch, validLineup } from '../game/match'
 import type { Game, History, Piece, Preset, Profile, Save, Settings, Summary } from '../game/model'
 import { createClandestineStorage, type ClandestineCommand } from './clandestine'
-import { linkLegacyReceipt, migrateSave, migrateSettings } from './legacy'
+import { discardLegacySave, linkLegacyReceipt, migrateSave, migrateSettings } from './legacy'
 
 type Purchase = 'buy' | 'buySet' | 'offer' | 'theme' | 'tile' | 'marketBuy'
 type LedgerEntry = {
@@ -23,6 +23,7 @@ type MoveRequest = Pick<Move, 'from' | 'to' | 'promo'>
 type GameAction = { id: string; ply: number }
 export type Command =
   | { name: 'claim' }
+  | { name: 'resetSave' }
   | { name: 'buy'; type: ArmyType; variant: StandardVariant }
   | { name: 'buySet'; variant: StandardVariant }
   | { name: 'offer'; visit: number; index: number }
@@ -49,7 +50,6 @@ export type Feedback = {
   audio?: 'tap' | 'coin' | 'move' | 'capture' | 'check' | 'end'
   summary?: Summary
   finalPosition?: Game
-  clandestineTestId?: string
 }
 
 const KEY = 'local'
@@ -99,7 +99,7 @@ db.version(3).stores({}).upgrade(async transaction => {
 })
 
 db.version(4).stores({}).upgrade(async transaction => {
-  const settings = transaction.table<Settings, string>('settings')
+  const settings = transaction.table<Settings & { devMode: boolean }, string>('settings')
   const previous = await settings.get(KEY)
   if (previous) await settings.put({ theme: previous.theme, sound: previous.sound, devMode: false }, KEY)
 })
@@ -134,7 +134,14 @@ db.version(8).stores({}).upgrade(async transaction => {
   await matches.filter(match => match.phase === 'settled' && !match.player && !match.recap).delete()
   await matches.filter(match => 'watched' in match).modify(match => { delete match.watched })
 })
+db.version(9).stores({}).upgrade(async transaction => {
+  const settings = transaction.table<Settings & { devMode?: boolean }, string>('settings')
+  await settings.toCollection().modify(value => { delete value.devMode })
+  const matches = transaction.table<ClandestineMatch & { test?: true }, string>('clandestineMatches')
+  await matches.filter(match => match.test === true).delete()
+})
 const clandestine = createClandestineStorage(db, db.clandestineMatches, db.clandestineScheduler, db.profile, KEY)
+const saveTables = [db.profile, db.inventory, db.active, db.receipts, db.ledger, ...clandestine.tables]
 export const synchronizeClandestine = clandestine.synchronize
 export const readClandestine = clandestine.readPublic
 export const readClandestineFrame = clandestine.readFrame
@@ -153,7 +160,7 @@ async function recordMatch(save: Save, game: Game, result: Summary['result'], wh
   return summary
 }
 
-const defaults: Settings = { theme: 'system', sound: true, devMode: false }
+const defaults: Settings = { theme: 'system', sound: true }
 
 function freshSave(now: number): Save {
   const save: Save = {
@@ -202,6 +209,15 @@ export function initialize() {
   })
 }
 
+async function resetSave(): Promise<Feedback> {
+  await db.transaction('rw', saveTables, async () => {
+    await Promise.all(saveTables.map(table => table.clear()))
+    await writeSave(freshSave(Date.now()), new Map())
+  })
+  discardLegacySave()
+  return { changed: true }
+}
+
 async function readSnapshot(): Promise<Save | undefined> {
   const [profile, pieces, active] = await Promise.all([db.profile.get(KEY), db.inventory.toArray(), db.active.get(KEY)])
   return profile && {
@@ -237,19 +253,20 @@ function randomId() {
 }
 
 export async function commit(command: Command): Promise<Feedback> {
-  if (command.name === 'clandestineTest') return clandestine.startTest()
+  if (command.name === 'resetSave') return resetSave()
   if (command.name === 'clandestineWatch' || command.name === 'clandestineAcknowledge') return clandestine.applyViewer(command)
-  const tables = [db.profile, db.inventory, db.active, db.receipts, db.ledger, db.settings, ...clandestine.tables]
+  let waitingSaveSeed: number | undefined
   while (true) {
-    const result = await db.transaction('rw', tables, async () => {
+    const result = await db.transaction('rw', saveTables, async () => {
       const save = await readSnapshot()
-      if (!save) return { feedback: { changed: false } }
+      if (!save || (waitingSaveSeed !== undefined && waitingSaveSeed !== save.seed)) return { feedback: { changed: false } }
       const previous = new Map(save.pieces.map(piece => [piece.id, { ...piece }]))
       const now = Date.now()
       const previousCoins = save.coins
       const marketChanged = marketHasUpdates(save.market, now)
       const { time, waiting } = await clandestine.advance(save, now, marketChanged || !commandsWithoutWallet.has(command.name))
       if (waiting) {
+        waitingSaveSeed = save.seed
         if (save.coins !== previousCoins) await db.profile.update(KEY, { coins: save.coins })
         return { waiting }
       }
@@ -259,7 +276,7 @@ export async function commit(command: Command): Promise<Feedback> {
       switch (command.name) {
         case 'syncMarket': feedback = { changed: marketChanged }; break
         case 'clandestineBet': feedback = await clandestine.applyBet(save, command, time); break
-        default: feedback = await applyCommand(save, command, now, (await db.settings.get(KEY))?.devMode === true)
+        default: feedback = await applyCommand(save, command, now)
       }
       if (marketChanged || feedback.changed || save.coins !== previousCoins) await writeSave(save, previous)
       return { feedback: sales.length ? { ...feedback, audio: feedback.audio ?? 'coin' as const } : feedback }
@@ -299,19 +316,18 @@ function sellReservePiece(save: Save, piece: Piece, price: number) {
   save.stats.sold += price
 }
 
-async function applyCommand(save: Save, command: Command, now: number, devMode: boolean): Promise<Feedback> {
+async function applyCommand(save: Save, command: Command, now: number): Promise<Feedback> {
   const unchanged = { changed: false }
   async function log(kind: LedgerEntry['kind'], amount: number, reference?: string) {
     await db.ledger.add({ kind, amount, reference, at: now })
   }
 
-  const canBuy = (price: number) => devMode || save.coins >= price
+  const canBuy = (price: number) => save.coins >= price
 
   async function pay(kind: Purchase, price: number, reference: string) {
-    const amount = devMode ? 0 : -price
-    save.coins += amount
-    save.stats.spent -= amount
-    await log(kind, amount, reference)
+    save.coins -= price
+    save.stats.spent += price
+    await log(kind, -price, reference)
   }
 
   async function finish(game: Game, result: Summary['result'], why: string): Promise<Feedback> {

@@ -54,10 +54,8 @@ test('la simulation agrégée rattrape les mises une seule fois, puis fige les f
 test('les ajouts sur le même camp sont regroupés pour le calcul et l’arrondi des frais', () => {
   const match = market.createClandestineMatch(3_000_000, 'fixture', Uint32Array.of(11, 22, 33, 44, 55, 66, 77, 88))
   market.advanceClandestineMarket(match, match.revealAt)
-  match.test = true
   match.player = { side: 'w', stake: 2, requests: ['initiale', 'ajout'] }
   match.totals.w += 2n
-  assert.equal(market.clandestineBetBalance(0, match), 28)
   market.advanceClandestineMarket(match, match.betCloseAt)
   const recap = market.settleClandestine(match, 'draw', 'fixture', match.startAt)
   assert.equal(recap.stake, 2)

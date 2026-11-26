@@ -44,7 +44,7 @@ export function Seal({ bot, small }: { bot: Bot; small?: boolean }) {
 }
 
 export const signed = (value: number) => value < 0 ? '−' + Math.abs(value) : '+' + value
-export const balance = (value: number) => value === Infinity ? '∞' : value < 0 ? '−' + Math.abs(value) : String(value)
+export const balance = (value: number) => value < 0 ? '−' + Math.abs(value) : String(value)
 export const percent = (value: number) => '+' + value + ' %'
 export const malusText = (percent: number) => '−' + percent.toLocaleString('fr-FR') + ' %'
 export function duration(ms: number) {

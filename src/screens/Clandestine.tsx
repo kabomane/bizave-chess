@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
 import type { Color, PieceType } from '../chess/engine'
 import engine from '../chess/engine'
-import { clandestineBetBalance, CLANDESTINE_TEST_BALANCE, TIER_NAMES, type MarketTotals, type PublicClandestineMatch } from '../game/clandestine'
+import { TIER_NAMES, type MarketTotals, type PublicClandestineMatch } from '../game/clandestine'
 import { FILES, NAMES, VARIANTS } from '../game/config'
 import { readClandestine, readClandestineFrame } from '../storage/database'
 import { useApp } from '../ui/context'
@@ -37,10 +37,10 @@ function useClandestineClock(active: boolean) {
   return now
 }
 
-export function Clandestine({ initialMatchId }: { initialMatchId?: string }) {
+export function Clandestine() {
   const matches = useLiveQuery(readClandestine, [])
-  const ordered = [...matches ?? []].sort((a, b) => phaseOrder[a.phase] - phaseOrder[b.phase] || Number(!!b.test) - Number(!!a.test) || a.startAt - b.startAt)
-  const [selected, select] = useState(initialMatchId)
+  const ordered = [...matches ?? []].sort((a, b) => phaseOrder[a.phase] - phaseOrder[b.phase] || a.startAt - b.startAt)
+  const [selected, select] = useState<string>()
   const { clearError } = useApp()
   const now = useClandestineClock(ordered.some(match => match.phase === 'open' || match.phase === 'locked'))
   const current = ordered.find(match => match.id === selected)
@@ -61,14 +61,13 @@ export function Clandestine({ initialMatchId }: { initialMatchId?: string }) {
 function MatchCard({ match, now, paused, open }: { match: PublicClandestineMatch; now: number; paused: boolean; open: () => void }) {
   const { phase } = match
   const upcoming = phase === 'open' || phase === 'locked'
-  const metadata = `Palier ${TIER_NAMES[match.tier]}${match.test ? ' · Test' : ''}`
   return <div className="clandestine-entry">
     <button type="button" className="row clandestine-row" data-phase={phase} onClick={open}>
       <span className="res clandestine-mark" aria-hidden="true"><PieceArt type="n" size="m" /></span>
       <span className="grow">
         <span className="clandestine-label font-medium">{upcoming ? <>Départ dans <b className="num">{countdown(match.startAt - now)}</b></>
           : phase === 'live' ? 'En direct' : 'Voir le bilan'}</span>
-        <span className="s">{metadata}</span>
+        <span className="s">Palier {TIER_NAMES[match.tier]}</span>
       </span>
       <Icon name="chev" className="ico chev" />
     </button>
@@ -81,7 +80,7 @@ function Meeting({ match, now, close }: { match: PublicClandestineMatch; now: nu
   const [side, setSide] = useState<Color>()
   const [amount, setAmount] = useState('')
   const { id, phase } = match
-  const balance = clandestineBetBalance(save.coins, match)
+  const balance = save.coins
   const stake = /^[0-9]+$/.test(amount) ? Number(amount) : 0
   const canBet = phase === 'open' && now < match.betCloseAt
   const chosenSide = match.player?.side ?? side
@@ -94,7 +93,7 @@ function Meeting({ match, now, close }: { match: PublicClandestineMatch; now: nu
       <div className="clandestine-details">
         <header className="clandestine-match-header">
           <div>
-            <p className="kicker">Palier {TIER_NAMES[match.tier]}{match.test && ' · Test'}</p>
+            <p className="kicker">Palier {TIER_NAMES[match.tier]}</p>
             <p className="clandestine-phase">{canBet ? <>Mises ouvertes <span className="timer">{countdown(match.betCloseAt - now)}</span></>
               : upcoming ? 'Mises closes' : phase === 'live' ? 'En direct' : 'Partie terminée'}</p>
           </div>
@@ -110,7 +109,7 @@ function Meeting({ match, now, close }: { match: PublicClandestineMatch; now: nu
             <Price>{formatCoins(match.player.stake)}</Price>
           </div>}
           {canBet && <div className="clandestine-wallet-line muted">
-            <span>{match.test ? 'Solde de test disponible' : 'Solde disponible'}</span>
+            <span>Solde disponible</span>
             <Price>{formatCoins(Math.max(0, balance))}</Price>
           </div>}
           {canBet && balance > 0 && <form className="clandestine-form" onSubmit={async event => {
@@ -175,7 +174,6 @@ function ClandestineResult({ match, close }: { match: PublicClandestineMatch; cl
         <div><dt>Frais clandestins</dt><dd><Price>{signedCoins(-recap.fee)}</Price></dd></div>
         <div><dt>Variation du solde au règlement</dt><dd><Price>{signedCoins(recap.delta)}</Price></dd></div>
         <div className="clandestine-net"><dt>Bilan net</dt><dd className={recap.net < 0n ? 'neg' : undefined}><Price>{signedCoins(recap.net)}</Price></dd></div>
-        {match.test && <div><dt>Solde de test</dt><dd><Price>{formatCoins(BigInt(CLANDESTINE_TEST_BALANCE) + recap.net)}</Price></dd></div>}
       </dl>
     </>}
     <button className="btn ink block" type="button" disabled={busy} onClick={async () => {

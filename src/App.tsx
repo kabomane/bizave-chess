@@ -27,7 +27,6 @@ export function App() {
   const [shop, setShop] = useState<ShopTab>('atelier')
   const [returnScreen, setReturnScreen] = useState<Screen>('home')
   const [receiptId, setReceiptId] = useState<string>()
-  const [clandestineTestId, setClandestineTestId] = useState<string>()
   const [finalPosition, setFinalPosition] = useState<Game>()
   const [now, setNow] = useState(Date.now)
   const [error, setError] = useState('')
@@ -123,7 +122,6 @@ export function App() {
     if (tab) setShop(tab)
     setScreen(destination)
     setReceiptId(undefined)
-    setClandestineTestId(undefined)
     setError('')
     if (settingsRef.current?.sound) playSound('tap')
     window.scrollTo(0, 0)
@@ -142,10 +140,7 @@ export function App() {
       if (command.name === 'marketBuy' || command.name === 'offer') setNow(Date.now())
       if (!result.changed && result.message && !automatic) setError(result.message)
       if (result.audio && settingsRef.current?.sound) playSound(result.audio)
-      if (result.clandestineTestId) {
-        setClandestineTestId(result.clandestineTestId)
-        setScreen('home')
-      }
+      if (command.name === 'resetSave' && result.changed) go('home')
       if (result.summary) {
         lastActive.current = undefined
         setReceiptId(result.summary.id)
@@ -171,7 +166,7 @@ export function App() {
         setBusy(false)
       }
     }
-  }, [])
+  }, [go])
 
   const market = save?.market
   useEffect(() => {
@@ -192,7 +187,7 @@ export function App() {
   </main>
 
   const context = {
-    save, settings, coinBalance: settings.devMode ? Infinity : save.coins, now, busy, error, clearError, screen, shop, go, run, showReceipt,
+    save, settings, coinBalance: save.coins, now, busy, error, clearError, screen, shop, go, run, showReceipt,
     pieceLabels, merchantHasNews: unreadVisit !== undefined && !merchantOpen,
     setSettings: (change: Partial<Settings>) => {
       setError('')
@@ -205,7 +200,7 @@ export function App() {
     <main id="view" className="enter" key={view} data-view={view}>
       {error && <ActionError className="page-error">{error}</ActionError>}
       {game ? (game.intro ? <Intro key={game.id} game={game} /> : <GameView key={game.id} game={game} ended={!!finalPosition} />) : <>
-        {screen === 'home' && <Home clandestineTestId={clandestineTestId} />}
+        {screen === 'home' && <Home />}
         {screen === 'play' && <Play />}
         {screen === 'prep' && <Prep />}
         {screen === 'army' && <Army />}
