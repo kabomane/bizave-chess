@@ -1,0 +1,73 @@
+.clandestine-card { overflow: hidden; }
+.clandestine-entry + .clandestine-entry { border-top: 1px solid var(--line); }
+.clandestine-mark .pi { width: 23px; height: 23px; }
+.clandestine-row .grow > span { display: block; }
+.clandestine-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clandestine-row .chev { flex: none; }
+.clandestine-start strong {
+  font: 500 26px/1.05 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.065em;
+}
+
+.clandestine-panel { width: 100%; max-width: 520px; margin: 0 auto; display: grid; gap: 12px; }
+.clandestine-details { display: grid; gap: 12px; }
+.clandestine-match-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 0 2px 4px; }
+.clandestine-match-header p { margin: 0; }
+.clandestine-match-header .clandestine-phase { margin-top: 4px; font-weight: 600; }
+.clandestine-phase .timer { margin-inline-start: 4px; }
+.clandestine-start { display: grid; gap: 4px; text-align: right; }
+
+.clandestine-market, .clandestine-wallet { padding: 13px 14px; }
+.clandestine-pool, .clandestine-wallet-line { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.clandestine-pool { color: var(--ink2); }
+.clandestine-pool .price { color: var(--ink); font-size: 18px; }
+.clandestine-split { height: 4px; border-radius: 99px; overflow: hidden; background: #6c6357; margin: 8px 0 12px; }
+.clandestine-split span { display: block; height: 100%; background: #dfd4bc; }
+.clandestine-fighters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.clandestine-fighter {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  text-align: left;
+}
+.clandestine-fighter[data-selected] { border-color: var(--ink2); background: var(--sunk); }
+.clandestine-side-art { display: grid; place-items: center; width: 30px; height: 32px; }
+.clandestine-side-art .pi { width: 29px; height: 29px; }
+.clandestine-side-copy { display: grid; gap: 3px; min-width: 0; }
+.clandestine-side-copy strong { font: 600 20px/1 var(--serif); }
+.clandestine-side-copy .price { font-size: 13px; line-height: 1.2; overflow-wrap: anywhere; }
+
+.clandestine-wallet-line { font-size: 14px; }
+.clandestine-wallet-line + .clandestine-wallet-line { margin-top: 6px; }
+.clandestine-form { display: grid; grid-template-columns: minmax(0,1fr) minmax(90px,auto); align-items: start; gap: 8px; margin-top: 10px; }
+.clandestine-form input {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 11px;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 500 16px var(--sans);
+}
+.clandestine-form input::placeholder { color: var(--mute); }
+.clandestine-form .btn { height: 44px; padding-inline: 16px; border-radius: 10px; }
+.clandestine-shortfall { grid-column: 1/-1; margin: 0; font-size: 13px; }
+
+.clandestine-live { --bw: min(100%, 520px); margin-top: 6px; }
+.clandestine-live-inline { padding: 0 16px 13px; }
+.clandestine-live .board { margin: 0 auto; touch-action: auto; }
+.clandestine-turn { margin: 7px 0 0; font-size: 13px; }
+.clandestine-result { padding: 15px; }
+.clandestine-result p { margin: 4px 0 12px; }
+.clandestine-result dl { margin: 10px 0 14px; }
+.clandestine-result dl div { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); }
+.clandestine-result dd { margin: 0; }
+.clandestine-result .clandestine-net { font-weight: 600; }

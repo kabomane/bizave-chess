@@ -1,0 +1,479 @@
+import Dexie, { type EntityTable, type Table } from 'dexie'
+import type { Move } from '../chess/engine'
+import { BOARD_THEMES, startingBoardCollection, type BoardTheme } from '../game/boardThemes'
+import { emptyTileCollection, equipTile, TILE_CATALOG, type TileId } from '../game/boardTiles'
+import type { ClandestineMatch, ClandestineSchedule } from '../game/clandestine'
+import { CONFIG, cost, LIMIT, MIN_KING_PRICE, resale, setPrice, SLOTS, TYPES, type ArmyType, type StandardVariant } from '../game/config'
+import { bonuses, kingFinishes, merchant, newPiece } from '../game/economy'
+import { availableNpcOffer, freshMarket, makeListing, marketHasUpdates, offerExpiresAt, progressListing, validAskingPrice } from '../game/marketplace'
+import { beginMatch, finished, makeLineup, playMove, settleMatch, validLineup } from '../game/match'
+import type { Game, History, Piece, Preset, Profile, Save, Settings, Summary } from '../game/model'
+import { createClandestineStorage, type ClandestineCommand } from './clandestine'
+import { linkLegacyReceipt, migrateSave, migrateSettings } from './legacy'
+
+type Purchase = 'buy' | 'buySet' | 'offer' | 'theme' | 'tile' | 'marketBuy'
+type LedgerEntry = {
+  id?: number
+  kind: Purchase | 'claim' | 'sell' | 'match' | 'marketSell'
+  at: number
+  amount: number
+  reference?: string
+}
+type MoveRequest = Pick<Move, 'from' | 'to' | 'promo'>
+type GameAction = { id: string; ply: number }
+export type Command =
+  | { name: 'claim' }
+  | { name: 'buy'; type: ArmyType; variant: StandardVariant }
+  | { name: 'buySet'; variant: StandardVariant }
+  | { name: 'offer'; visit: number; index: number }
+  | { name: 'sell'; id: number }
+  | { name: 'buyTheme' | 'equipTheme'; theme: BoardTheme }
+  | { name: 'buyTile'; tile: TileId }
+  | { name: 'equipTile'; slot: number; tile: TileId | null }
+  | { name: 'marketBuy'; slot: number }
+  | { name: 'marketList'; pieceId: number; price: number }
+  | { name: 'marketWithdraw'; listingId: string }
+  | { name: 'syncMarket' }
+  | { name: 'preset'; preset: Preset }
+  | { name: 'slot'; square: string; id: number | null }
+  | { name: 'equipKing'; id: number | null }
+  | { name: 'start' }
+  | ({ name: 'ready' | 'resign' } & GameAction)
+  | ({ name: 'move'; move: MoveRequest; by: 'player' | 'bot' } & GameAction)
+  | ClandestineCommand
+
+export type Feedback = {
+  changed: boolean
+  amount?: number
+  message?: string
+  audio?: 'tap' | 'coin' | 'move' | 'capture' | 'check' | 'end'
+  summary?: Summary
+  finalPosition?: Game
+  clandestineTestId?: string
+}
+
+const KEY = 'local'
+const db = new Dexie('chess-project') as Dexie & {
+  profile: Table<Profile, string>
+  inventory: EntityTable<Piece, 'id'>
+  active: Table<Game, string>
+  receipts: Table<Summary, string>
+  ledger: Table<LedgerEntry, number>
+  settings: Table<Settings, string>
+  clandestineMatches: Table<ClandestineMatch, string>
+  clandestineScheduler: Table<ClandestineSchedule, string>
+}
+
+db.version(1).stores({
+  profile: '',
+  inventory: 'id',
+  active: '',
+  receipts: 'id, date',
+  ledger: '++id, at',
+  settings: '',
+})
+
+db.version(2).stores({ ledger: '++id, at, kind' }).upgrade(async transaction => {
+  const profiles = transaction.table<Profile, string>('profile')
+  const receipts = transaction.table<Summary, string>('receipts')
+  const ledger = transaction.table<LedgerEntry, number>('ledger')
+  const profile = await profiles.get(KEY)
+  const history = (profile?.history ?? []).slice(0, CONFIG.historyLimit)
+  const legacy = await receipts.where('id').startsWith('legacy-summary-').first()
+  if (legacy) linkLegacyReceipt(history, legacy)
+
+  if (profile) {
+    profile.history = history
+    const latest = profile.lastSummary
+    if (latest && !history.some(entry => entry.id === latest.id)) profile.lastSummary = null
+    await profiles.put(profile, KEY)
+  }
+  await pruneMatchRecords(history, receipts, ledger)
+})
+
+db.version(3).stores({}).upgrade(async transaction => {
+  await transaction.table<Profile & { marketStock?: unknown }, string>('profile').toCollection().modify(profile => {
+    delete profile.marketStock
+    profile.market ??= freshMarket()
+  })
+})
+
+db.version(4).stores({}).upgrade(async transaction => {
+  const settings = transaction.table<Settings, string>('settings')
+  const previous = await settings.get(KEY)
+  if (previous) await settings.put({ theme: previous.theme, sound: previous.sound, devMode: false }, KEY)
+})
+
+db.version(5).stores({ clandestineMatches: 'id, phase', clandestineScheduler: '' })
+db.version(6).stores({}).upgrade(async transaction => {
+  type PreviousMatch = Omit<ClandestineMatch, 'player'> & {
+    aliases?: unknown
+    player?: { side: 'w' | 'b'; stake: number; request?: string; requests?: string[] }
+  }
+  await transaction.table<PreviousMatch, string>('clandestineMatches').toCollection().modify(match => {
+    delete match.aliases
+    if (match.player) {
+      match.player.requests ??= match.player.request ? [match.player.request] : []
+      delete match.player.request
+    }
+  })
+})
+db.version(7).stores({}).upgrade(async transaction => {
+  const profiles = transaction.table<Profile, string>('profile')
+  const profile = await profiles.get(KEY)
+  const lowListings = profile?.market?.listings.filter(listing => listing.price < MIN_KING_PRICE)
+  if (!profile || !lowListings?.length) return
+  const inventory = await transaction.table<Piece, number>('inventory').bulkGet(lowListings.map(listing => listing.pieceId))
+  for (const [index, listing] of lowListings.entries()) {
+    if (inventory[index]?.type === 'k') listing.price = MIN_KING_PRICE
+  }
+  await profiles.put(profile, KEY)
+})
+db.version(8).stores({}).upgrade(async transaction => {
+  const matches = transaction.table<ClandestineMatch & { watched?: boolean }, string>('clandestineMatches')
+  await matches.filter(match => match.phase === 'settled' && !match.player && !match.recap).delete()
+  await matches.filter(match => 'watched' in match).modify(match => { delete match.watched })
+})
+const clandestine = createClandestineStorage(db, db.clandestineMatches, db.clandestineScheduler, db.profile, KEY)
+export const synchronizeClandestine = clandestine.synchronize
+export const readClandestine = clandestine.readPublic
+export const readClandestineFrame = clandestine.readFrame
+
+async function pruneMatchRecords(history: History[], receipts: Table<Summary, string>, ledger: Table<LedgerEntry, number>) {
+  const retained = new Set(history.map(entry => entry.id))
+  await receipts.filter(receipt => !retained.has(receipt.id)).delete()
+  await ledger.where('kind').equals('match').and(entry => !entry.reference || !retained.has(entry.reference)).delete()
+}
+
+async function recordMatch(save: Save, game: Game, result: Summary['result'], why: string, now: number) {
+  const summary = settleMatch(save, game, result, why, now)
+  await db.receipts.add(summary)
+  await db.ledger.add({ kind: 'match', amount: summary.total, reference: summary.id, at: now })
+  await pruneMatchRecords(save.history, db.receipts, db.ledger)
+  return summary
+}
+
+const defaults: Settings = { theme: 'system', sound: true, devMode: false }
+
+function freshSave(now: number): Save {
+  const save: Save = {
+    coins: CONFIG.coins, nextId: 1, pieces: [], lineup: null, lastDaily: null, lastWeekly: null,
+    stats: { games: 0, wins: 0, losses: 0, draws: 0, earned: 0, spent: 0, sold: 0, captures: 0, lost: 0, promos: 0 },
+    history: [], game: null, lastSummary: null, elo: CONFIG.eloStart, eloPeak: CONFIG.eloStart,
+    seed: crypto.getRandomValues(new Uint32Array(1))[0], merchantBought: { visit: null, idx: [] },
+    boardCollection: startingBoardCollection(),
+    boardTiles: emptyTileCollection(),
+    market: freshMarket(),
+  }
+  for (const type of ['r', 'n', 'b', 'q', 'p'] as const) {
+    const count = { r: 2, n: 2, b: 2, q: 1, p: 8 }[type]
+    for (let i = 0; i < count; i++) newPiece(save, type, 'départ', 'bois', now)
+  }
+  return save
+}
+
+async function writeSave(save: Save, previous: Map<number, Piece>) {
+  const { pieces, game, ...profile } = save
+  const removed = new Set(previous.keys())
+  const updated = pieces.filter(piece => {
+    removed.delete(piece.id)
+    const before = previous.get(piece.id)
+    return before?.status !== piece.status || before?.kingStreak !== piece.kingStreak
+  })
+  await db.profile.put(profile, KEY)
+  if (updated.length) await db.inventory.bulkPut(updated)
+  if (removed.size) await db.inventory.bulkDelete([...removed])
+  if (game) await db.active.put(game, KEY)
+  else await db.active.delete(KEY)
+}
+
+export function initialize() {
+  return db.transaction('rw', [db.profile, db.inventory, db.active, db.settings, db.receipts, db.ledger], async () => {
+    if (!await db.profile.get(KEY)) {
+      const save = migrateSave(freshSave(Date.now()))
+      if (save.lastSummary) await db.receipts.add(save.lastSummary)
+      if (save.game && !save.game.intro) {
+        const end = finished(save.game)
+        if (end) await recordMatch(save, save.game, ...end, Date.now())
+      }
+      await writeSave(save, new Map())
+    }
+    if (!await db.settings.get(KEY)) await db.settings.put(migrateSettings(defaults), KEY)
+  })
+}
+
+async function readSnapshot(): Promise<Save | undefined> {
+  const [profile, pieces, active] = await Promise.all([db.profile.get(KEY), db.inventory.toArray(), db.active.get(KEY)])
+  return profile && {
+    ...profile, boardCollection: profile.boardCollection ?? startingBoardCollection(), market: profile.market ?? freshMarket(),
+    boardTiles: profile.boardTiles ?? emptyTileCollection(),
+    pieces, game: active ?? null,
+  }
+}
+
+export const readSave = () => db.transaction('r', [db.profile, db.inventory, db.active], readSnapshot)
+export const readSettings = () => db.settings.get(KEY)
+export const readReceipt = (id: string) => db.receipts.get(id)
+
+export function markMerchantSeen(visit: number) {
+  return db.transaction('rw', db.profile, async () => {
+    const profile = await db.profile.get(KEY)
+    if (!profile || profile.merchantSeenVisit === visit) return
+    const stock = merchant(profile, Date.now())
+    if (stock.open && stock.visit === visit) await db.profile.update(KEY, { merchantSeenVisit: visit })
+  })
+}
+
+export function changeSettings(change: Partial<Settings>) {
+  return db.transaction('rw', db.settings, async () => {
+    await db.settings.put({ ...defaults, ...await db.settings.get(KEY), ...change }, KEY)
+  })
+}
+
+const commandsWithoutWallet = new Set<Command['name']>(['preset', 'slot', 'start', 'equipKing', 'equipTheme', 'equipTile', 'marketList', 'marketWithdraw'])
+
+function randomId() {
+  return Array.from(crypto.getRandomValues(new Uint32Array(4)), part => part.toString(16).padStart(8, '0')).join('')
+}
+
+export async function commit(command: Command): Promise<Feedback> {
+  if (command.name === 'clandestineTest') return clandestine.startTest()
+  if (command.name === 'clandestineWatch' || command.name === 'clandestineAcknowledge') return clandestine.applyViewer(command)
+  const tables = [db.profile, db.inventory, db.active, db.receipts, db.ledger, db.settings, ...clandestine.tables]
+  while (true) {
+    const result = await db.transaction('rw', tables, async () => {
+      const save = await readSnapshot()
+      if (!save) return { feedback: { changed: false } }
+      const previous = new Map(save.pieces.map(piece => [piece.id, { ...piece }]))
+      const now = Date.now()
+      const previousCoins = save.coins
+      const marketChanged = marketHasUpdates(save.market, now)
+      const { time, waiting } = await clandestine.advance(save, now, marketChanged || !commandsWithoutWallet.has(command.name))
+      if (waiting) {
+        if (save.coins !== previousCoins) await db.profile.update(KEY, { coins: save.coins })
+        return { waiting }
+      }
+      const sales = marketChanged ? settleMarket(save, now) : []
+      if (sales.length) await db.ledger.bulkAdd(sales)
+      let feedback: Feedback
+      switch (command.name) {
+        case 'syncMarket': feedback = { changed: marketChanged }; break
+        case 'clandestineBet': feedback = await clandestine.applyBet(save, command, time); break
+        default: feedback = await applyCommand(save, command, now, (await db.settings.get(KEY))?.devMode === true)
+      }
+      if (marketChanged || feedback.changed || save.coins !== previousCoins) await writeSave(save, previous)
+      return { feedback: sales.length ? { ...feedback, audio: feedback.audio ?? 'coin' as const } : feedback }
+    })
+    if (result.feedback) return result.feedback
+    await clandestine.prepare(result.waiting)
+  }
+}
+
+function settleMarket(save: Save, now: number): LedgerEntry[] {
+  save.market.purchasedSlots = save.market.purchasedSlots.filter(slot => offerExpiresAt(slot) > now)
+  const inventory = new Map(save.pieces.map(piece => [piece.id, piece]))
+  const sales: LedgerEntry[] = []
+  save.market.listings = save.market.listings.filter(listing => {
+    const piece = inventory.get(listing.pieceId)
+    if (piece?.status !== 'listed') return false
+    const outcome = progressListing(listing, cost(piece.type, piece.variant), now)
+    if ('schedule' in outcome) {
+      listing.schedule = outcome.schedule
+      return true
+    }
+    inventory.delete(piece.id)
+    save.coins += listing.price
+    save.stats.sold += listing.price
+    sales.push({ kind: 'marketSell', at: outcome.soldAt, amount: listing.price, reference: String(piece.id) })
+    return false
+  })
+  if (sales.length) save.pieces = [...inventory.values()]
+  return sales
+}
+
+function sellReservePiece(save: Save, piece: Piece, price: number) {
+  save.pieces = save.pieces.filter(item => item.id !== piece.id)
+  if (save.kingFinishId === piece.id) delete save.kingFinishId
+  save.lineup = save.lineup && validLineup(save)
+  save.coins += price
+  save.stats.sold += price
+}
+
+async function applyCommand(save: Save, command: Command, now: number, devMode: boolean): Promise<Feedback> {
+  const unchanged = { changed: false }
+  async function log(kind: LedgerEntry['kind'], amount: number, reference?: string) {
+    await db.ledger.add({ kind, amount, reference, at: now })
+  }
+
+  const canBuy = (price: number) => devMode || save.coins >= price
+
+  async function pay(kind: Purchase, price: number, reference: string) {
+    const amount = devMode ? 0 : -price
+    save.coins += amount
+    save.stats.spent -= amount
+    await log(kind, amount, reference)
+  }
+
+  async function finish(game: Game, result: Summary['result'], why: string): Promise<Feedback> {
+    const summary = await recordMatch(save, game, result, why, now)
+    return { changed: true, summary, finalPosition: why === 'Abandon' ? undefined : game, audio: result === 'win' ? 'end' : 'tap' }
+  }
+
+  const game = save.game
+  if (command.name === 'ready' || command.name === 'resign' || command.name === 'move') {
+    if (!game || command.id !== game.id || (command.name !== 'resign' && command.ply !== game.moves.length)) return unchanged
+    if (command.name === 'ready') {
+      if (!game.intro) return unchanged
+      game.intro = false
+      const end = finished(game)
+      return end ? finish(game, ...end) : { changed: true, audio: 'tap' }
+    }
+    if (game.intro) return unchanged
+    if (command.name === 'resign') return finish(game, 'loss', 'Abandon')
+    if (command.name === 'move') {
+      if ((command.by === 'player') !== (game.me === game.pos.turn)) return unchanged
+      const preexistingEnd = finished(game)
+      if (preexistingEnd) return finish(game, ...preexistingEnd)
+      const played = playMove(save, game, command.move)
+      if (!played) return unchanged
+      const end = finished(game)
+      if (end) return finish(game, ...end)
+      return {
+        changed: true,
+        audio: /[+#]/.test(played.notation) ? 'check' : played.capture ? 'capture' : 'move',
+      }
+    }
+  }
+  if (game) return unchanged
+
+  switch (command.name) {
+    case 'start':
+      save.game = beginMatch(save, randomId(), now)
+      return { changed: true, audio: 'tap' }
+    case 'buyTheme':
+    case 'equipTheme': {
+      const theme = BOARD_THEMES[command.theme]
+      if (!theme || !Object.hasOwn(BOARD_THEMES, command.theme)) return unchanged
+      const owned = save.boardCollection.owned.includes(command.theme)
+      if (command.name === 'buyTheme') {
+        if (owned || !canBuy(theme.price)) return unchanged
+        save.boardCollection.owned.push(command.theme)
+        await pay('theme', theme.price, command.theme)
+      } else if (!owned || save.boardCollection.equipped === command.theme) {
+        return unchanged
+      }
+      save.boardCollection.equipped = command.theme
+      return { changed: true, audio: command.name === 'buyTheme' ? 'coin' : 'tap' }
+    }
+    case 'buyTile': {
+      if (!Object.hasOwn(TILE_CATALOG, command.tile)) return unchanged
+      const tile = TILE_CATALOG[command.tile]
+      if (!canBuy(tile.price)) return { changed: false, message: 'Ton solde ne suffit plus.' }
+      save.boardTiles.owned[tile.id] = (save.boardTiles.owned[tile.id] ?? 0) + 1
+      await pay('tile', tile.price, tile.id)
+      return { changed: true, audio: 'coin' }
+    }
+    case 'equipTile':
+      return equipTile(save.boardTiles, command.slot, command.tile)
+        ? { changed: true, audio: 'tap' }
+        : { changed: false, message: 'Cette dalle ne peut plus être placée ici.' }
+    case 'preset':
+      save.lineup = makeLineup(save, command.preset)
+      return { changed: true, audio: 'tap' }
+    case 'equipKing': {
+      if (command.id === null) delete save.kingFinishId
+      else if (kingFinishes(save).some(piece => piece.id === command.id)) save.kingFinishId = command.id
+      else return { changed: false, message: 'Cette finition n’est plus disponible.' }
+      return { changed: true, audio: 'tap' }
+    }
+    case 'slot': {
+      const slot = SLOTS.find(([square]) => square === command.square)
+      if (!slot || slot[1] === 'k') return unchanged
+      const lineup = validLineup(save)
+      if (command.id !== null) {
+        const isFree = !Object.entries(lineup).some(([square, id]) => square !== command.square && id === command.id)
+        if (!isFree || !save.pieces.some(piece => piece.id === command.id && piece.type === slot[1] && piece.status === 'reserve')) return unchanged
+      }
+      lineup[command.square] = command.id
+      save.lineup = lineup
+      return { changed: true, audio: 'tap' }
+    }
+    case 'claim': {
+      const bonus = bonuses(save, now)
+      if (!bonus.amount) return unchanged
+      save.lastDaily = bonus.today
+      save.lastWeekly = bonus.monday
+      save.coins += bonus.amount
+      save.stats.earned += bonus.amount
+      await log('claim', bonus.amount)
+      return { changed: true, amount: bonus.amount, audio: 'coin' }
+    }
+    case 'buy': {
+      if (!TYPES.includes(command.type) || (command.variant !== 'bois' && command.variant !== 'plastique')) return unchanged
+      const price = cost(command.type, command.variant)
+      if (!canBuy(price)) return { changed: false, message: 'Ton solde ne suffit plus.' }
+      const piece = newPiece(save, command.type, 'achat', command.variant, now)
+      await pay('buy', price, String(piece.id))
+      return { changed: true, audio: 'coin' }
+    }
+    case 'buySet': {
+      const price = setPrice(command.variant)
+      if (!canBuy(price)) return { changed: false, message: 'Ton solde ne suffit plus.' }
+      for (const type of TYPES) {
+        for (let index = 0; index < LIMIT[type]; index++) newPiece(save, type, 'achat', command.variant, now)
+      }
+      await pay('buySet', price, command.variant)
+      return { changed: true, audio: 'coin' }
+    }
+    case 'offer': {
+      const visit = merchant(save, now)
+      if (visit.visit !== command.visit) return { changed: false, message: 'Le marchand a renouvelé son stock' }
+      if (!visit.open) return { changed: false, message: 'Le marchand est parti. Reviens à sa prochaine visite.' }
+      const offer = visit.offers[command.index]
+      if (!offer || visit.bought.includes(command.index)) return { changed: false, message: 'Cette offre n’est plus disponible.' }
+      if (!canBuy(offer.price)) return { changed: false, message: 'Ton solde ne suffit plus.' }
+      save.merchantBought = { visit: visit.visit, idx: [...visit.bought, command.index] }
+      const piece = newPiece(save, offer.type, 'marchand', offer.variant, now)
+      await pay('offer', offer.price, String(piece.id))
+      return { changed: true, audio: 'coin' }
+    }
+    case 'sell': {
+      const piece = save.pieces.find(piece => piece.id === command.id && piece.status === 'reserve')
+      if (!piece) return unchanged
+      const price = resale(piece.type, piece.variant)
+      sellReservePiece(save, piece, price)
+      await log('sell', price, String(piece.id))
+      return { changed: true, audio: 'coin' }
+    }
+    case 'marketBuy': {
+      const offer = availableNpcOffer(save, command.slot, now)
+      if (!offer) return { changed: false, message: 'Cette annonce n’est plus disponible' }
+      if (!canBuy(offer.price)) return { changed: false, message: 'Ton solde ne suffit plus.' }
+      const piece = newPiece(save, offer.type, 'marketplace', offer.variant, now)
+      save.market.purchasedSlots.push(offer.slot)
+      await pay('marketBuy', offer.price, String(piece.id))
+      return { changed: true, audio: 'coin' }
+    }
+    case 'marketList': {
+      const piece = save.pieces.find(piece => piece.id === command.pieceId && piece.status === 'reserve')
+      if (!piece) return { changed: false, message: 'Cette pièce n’est plus disponible.' }
+      if (!validAskingPrice(command.price, piece.type)) return { changed: false, message: piece.type === 'k'
+        ? `Une finition de roi se vend à partir de ${MIN_KING_PRICE} jetons.` : 'Vérifie le prix demandé.' }
+      piece.status = 'listed'
+      if (save.kingFinishId === piece.id) delete save.kingFinishId
+      save.lineup = save.lineup && validLineup(save)
+      save.market.listings.unshift(makeListing(randomId(), piece.id, command.price, now))
+      return { changed: true, audio: 'tap' }
+    }
+    case 'marketWithdraw': {
+      const listing = save.market.listings.find(item => item.id === command.listingId)
+      const piece = listing && save.pieces.find(item => item.id === listing.pieceId && item.status === 'listed')
+      if (!listing || !piece) return unchanged
+      piece.status = 'reserve'
+      save.market.listings = save.market.listings.filter(item => item.id !== listing.id)
+      return { changed: true, audio: 'tap' }
+    }
+    default:
+      return unchanged
+  }
+}

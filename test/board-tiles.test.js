@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  applyTileCapture, availableTileCounts, emptyTileCollection, equipTile, matchTiles, rollBotTiles, TILE_CATALOG, tileTone,
+} from '../src/game/boardTiles.ts'
+
+test('le catalogue applique les tarifs et pourcentages aux deux teintes', () => {
+  assert.equal(Object.keys(TILE_CATALOG).length, 36)
+  for (const light of Object.values(TILE_CATALOG).filter(tile => tile.tone === 'light')) {
+    const dark = TILE_CATALOG[`${light.material}-${light.finish}-dark`]
+    assert.deepEqual([dark.price, dark.bonus, dark.penalty], [light.price, light.bonus, light.penalty])
+  }
+  const marble = TILE_CATALOG['marble-polished-light']
+  assert.deepEqual([marble.price, marble.bonus, marble.penalty], [6_000, 900, 900])
+  const diamond = TILE_CATALOG['diamond-ornate-dark']
+  assert.deepEqual([diamond.price, diamond.bonus, diamond.penalty], [32_000, 6_400, 9_600])
+})
+
+test('le placement réserve un exemplaire et impose la moitié et la teinte', () => {
+  const collection = emptyTileCollection()
+  const id = 'wood-classic-dark'
+  collection.owned[id] = 1
+  assert.equal(Array.from({ length: 32 }, (_, slot) => tileTone(slot)).filter(tone => tone === 'dark').length, 16)
+  assert.equal(equipTile(collection, -1, id), false)
+  assert.equal(equipTile(collection, 32, id), false)
+  assert.equal(equipTile(collection, 1, id), false)
+  assert.equal(equipTile(collection, 0, id), true)
+  assert.equal(equipTile(collection, 2, id), false)
+  assert.equal(availableTileCounts(collection)[id], 0)
+  assert.deepEqual(matchTiles(collection, 'w').board, { 0: id })
+  assert.deepEqual(matchTiles(collection, 'b').board, { 119: id })
+  assert.equal(equipTile(collection, 0, null), true)
+  assert.equal(availableTileCounts(collection)[id], 1)
+  assert.equal(matchTiles(collection, 'w'), undefined)
+})
+
+test('la destruction vide la case et conserve les primes déjà acquises', () => {
+  const collection = emptyTileCollection()
+  const id = 'wood-classic-dark'
+  collection.owned[id] = 2
+  equipTile(collection, 0, id)
+  equipTile(collection, 2, id)
+  const tiles = matchTiles(collection, 'b')
+
+  applyTileCapture(collection, tiles, 'b', 119, true)
+  applyTileCapture(collection, tiles, 'b', 119, true)
+  applyTileCapture(collection, tiles, 'b', 119, false)
+  applyTileCapture(collection, tiles, 'b', 119, false)
+
+  assert.deepEqual(tiles, { board: { 117: id }, bonuses: 200, penalties: 50, destroyed: 1, lostValue: 1_000 })
+  assert.deepEqual(collection, { owned: { [id]: 1 }, equipped: { 2: id } })
+  assert.deepEqual(matchTiles(collection, 'w').board, { 2: id })
+})
+
+test('l’Automate tire les dalles à 20 % par partie, puis 5 % par case de son camp', () => {
+  const draws = [0.20]
+  assert.equal(rollBotTiles('w', () => draws.shift()), undefined)
+  assert.equal(draws.length, 0)
+
+  const none = [0.19, ...Array(32).fill(0.05)]
+  assert.equal(rollBotTiles('w', () => none.shift()), undefined)
+  assert.equal(none.length, 0)
+
+  for (const color of ['w', 'b']) {
+    const all = [0.19, ...Array.from({ length: 32 }, () => [0.049, 0]).flat()]
+    const board = rollBotTiles(color, () => all.shift())
+    assert.equal(Object.keys(board).length, 32)
+    assert.equal(all.length, 0)
+    for (const [square, id] of Object.entries(board)) {
+      const rank = Number(square) >> 4
+      const file = Number(square) & 7
+      assert.equal(rank < 4, color === 'w')
+      assert.equal(TILE_CATALOG[id].tone, tileTone(rank * 8 + file))
+    }
+  }
+})
+
+test('le tirage du modèle donne la même chance aux 18 références de la teinte', () => {
+  for (const [slot, tone] of [[0, 'dark'], [1, 'light']]) {
+    const models = Object.values(TILE_CATALOG).filter(tile => tile.tone === tone)
+    const drawn = models.map((_, index) => {
+      const draws = [0, ...Array(slot).fill(0.05), 0, (index + 0.5) / models.length]
+      return rollBotTiles('w', () => draws.shift() ?? 0.05)[slot]
+    })
+    assert.equal(models.length, 18)
+    assert.deepEqual(drawn, models.map(tile => tile.id))
+  }
+})

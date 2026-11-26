@@ -1,0 +1,24 @@
+# Dépendances et compilation
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Configurations locales et identifiants
+*.local
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+**/*service-account*.json
+**/*firebase-adminsdk*.json
+
+# Firebase et journaux
+.firebase/
+firebase-debug*.log
+*-debug.log*
+
+# Fichiers système
+.DS_Store
+Thumbs.db

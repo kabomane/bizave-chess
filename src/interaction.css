@@ -1,0 +1,55 @@
+button:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
+.board .sq:focus-visible { z-index: 5; outline-offset: -3px; }
+.board { container-type: inline-size; --s: 12.5cqw; }
+.board .sq { color: #1a1813; }
+.board .off.b.v-bois,
+.diagram .off.b.v-bois,
+.board-theme-preview .off.b.v-bois,
+.piece-stage .off.b.v-bois,
+.coin3d .off.b.v-bois { --bl: url(#paint-wood-dark); --bf: #efe9dc; }
+.board .piece .pi { width: 100%; height: 100%; }
+.board .piece { will-change: auto; }
+.board .piece.drag { will-change: transform; }
+.board .piece.sliding { z-index: 4; animation: slide-piece .2s var(--ease) both; }
+@keyframes slide-piece {
+  from { transform: translate(calc(var(--from-file) * 12.5cqw), calc(var(--from-rank) * 12.5cqw)); }
+  to { transform: none; }
+}
+.promo .pi { width: 100%; height: 100%; }
+.shop-range .sec { margin-top: 4px; }
+.market-offer .market-price { max-width: 47%; text-align: right; overflow-wrap: anywhere; }
+.market-price-label { display: block; margin-bottom: 6px; font-weight: 600; }
+.market-price-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  background: var(--sunk);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+.market-price-input:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.moves-empty, .receipt-empty { font: italic 15px var(--serif); color: var(--mute); }
+.receipt-empty { margin-top: 4px; }
+.receipt-moves { padding: 10px 16px; }
+.receipt-moves summary { cursor: pointer; }
+.receipt-moves .moves { flex-wrap: wrap; mask-image: none; }
+.pbar .caps { flex-wrap: wrap; row-gap: 6px; }
+.pricebtn:disabled { cursor: default; }
+.summary-value { color: var(--ink); }
+.moves:focus-visible { outline: 2px solid var(--red); }
+.intro { width: 100%; }
+.intro .flip, .intro .dr { pointer-events: none; }
+.dr-pcs .intro-piece .pi { opacity: 1; animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .intro .dr, .intro .reveal, .intro .dr-pcs span { opacity: 1; }
+  .coin3d.to-b { transform: rotateY(180deg); }
+  .result .stamp { opacity: 1; }
+}
+@media (max-width: 370px) {
+  #view { padding-left: 14px !important; padding-right: 14px !important; }
+  body.ingame #view { padding-left: 10px !important; padding-right: 10px !important; }
+  .hero .acts .btn { padding-inline: 14px; }
+}

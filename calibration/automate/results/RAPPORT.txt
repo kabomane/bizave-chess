@@ -1,0 +1,248 @@
+CALIBRATION DE L’AUTOMATE — TOURNOI COMPLET
+Parties enregistrées · 37000 / 37000 · 1000 prévues pour chaque palier de 200 à 2000.
+Ouvertures · 76 positions distinctes, départ identique dans les deux couleurs d’une paire. Recherche reproductible par nombre de nœuds.
+Budget principal · 256 + arrondi((Elo−200)/10) nœuds. La profondeur 1 se termine toujours. Les profondeurs réellement atteintes figurent ci-dessous.
+Les parties qui dépassent 300 demi-coups sont reprises jusqu’à une fin réglementaire. Les scores et deltas utilisent les parties conclues. Une nulle vaut un demi-point.
+Un vrai écart de 50 Elo donne 57,1 % de score attendu. Les intervalles à 95 % sont approchés par paires de couleurs complètes.
+Les deltas mesurent une force relative sous ce protocole. La comparaison aux cotes humaines est présentée séparément.
+
+Toutes parties · 14860 victoires des Blancs, 14542 des Noirs, 7598 nulles, 0 non conclues.
+Fins · mat 29402 · 50 coups 2717 · matériel 1736 · pat 1745 · répétition 1400
+
+PAR PALIER CIBLE · V/N/D/NC comptés du point de vue du palier de la ligne
+Elo   Parties     V     N     D    NC   Score     Prof. moy.    Nœuds moy.
+ 200   1000    306    310    384      0    46,1 %       1,00            2
+ 250   1000    346    320    334      0    50,6 %       1,00            2
+ 300   1000    359    305    336      0    51,1 %       1,00            2
+ 350   1000    245    268    487      0    37,9 %       1,00            1
+ 400   1000    473    273    254      0    61,0 %       1,29          245
+ 450   1000    341    299    360      0    49,0 %       1,30          248
+ 500   1000    380    284    336      0    52,2 %       1,28          253
+ 550   1000    372    257    371      0    50,0 %       1,29          257
+ 600   1000    393    232    375      0    50,9 %       1,29          260
+ 650   1000    378    246    376      0    50,1 %       1,30          261
+ 700   1000    387    254    359      0    51,4 %       1,32          304
+ 750   1000    329    240    431      0    44,9 %       1,36          309
+ 800   1000    449    217    334      0    55,8 %       1,28          357
+ 850   1000    418    185    397      0    51,0 %       1,28          369
+ 900   1000    399    187    414      0    49,3 %       1,28          368
+ 950   1000    388    182    430      0    47,9 %       1,29          368
+1000   1000    400    179    421      0    48,9 %       1,29          372
+1050   1000    430    169    401      0    51,4 %       1,30          374
+1100   1000    416    172    412      0    50,2 %       1,29          378
+1150   1000    425    178    397      0    51,4 %       1,30          379
+1200   1000    405    170    425      0    49,0 %       1,31          382
+1250   1000    386    152    462      0    46,2 %       1,31          390
+1300   1000    453    145    402      0    52,5 %       1,27          514
+1350   1000    436    133    431      0    50,2 %       1,26          579
+1400   1000    433    124    443      0    49,5 %       1,26          583
+1450   1000    409    154    437      0    48,6 %       1,27          588
+1500   1000    411    138    451      0    48,0 %       1,27          597
+1550   1000    439    151    410      0    51,4 %       1,28          590
+1600   1000    405    158    437      0    48,4 %       1,28          611
+1650   1000    422    163    415      0    50,3 %       1,30          602
+1700   1000    415    184    401      0    50,7 %       1,30          590
+1750   1000    398    178    424      0    48,7 %       1,32          597
+1800   1000    415    181    404      0    50,5 %       1,33          586
+1850   1000    410    194    396      0    50,7 %       1,34          585
+1900   1000    406    201    393      0    50,6 %       1,35          589
+1950   1000    433    202    365      0    53,4 %       1,35          580
+2000   1000    414    213    373      0    52,0 %       1,35          586
+
+ÉCARTS ADJACENTS · Score du palier le plus haut
+Paliers      Parties  Score       IC 95 %                  Δ Elo
+ 200–250      1500   54,6 %     [ 52,6 % ;  56,6 %]       32
+ 250–300      1000   55,6 %     [ 53,3 % ;  58,0 %]       39
+ 300–350      1000   54,8 %     [ 52,3 % ;  57,3 %]       33
+ 350–400      1000   78,6 %     [ 76,6 % ;  80,6 %]      226
+ 400–450      1000   54,9 %     [ 52,5 % ;  57,3 %]       34
+ 450–500      1000   57,0 %     [ 54,6 % ;  59,5 %]       49
+ 500–550      1000   55,1 %     [ 52,7 % ;  57,5 %]       36
+ 550–600      1000   57,0 %     [ 54,8 % ;  59,3 %]       49
+ 600–650      1000   56,0 %     [ 53,6 % ;  58,5 %]       42
+ 650–700      1000   56,6 %     [ 54,1 % ;  59,1 %]       46
+ 700–750      1000   55,4 %     [ 52,9 % ;  57,8 %]       37
+ 750–800      1000   66,6 %     [ 64,3 % ;  69,0 %]      120
+ 800–850      1000   56,6 %     [ 54,1 % ;  59,1 %]       46
+ 850–900      1000   56,0 %     [ 53,6 % ;  58,5 %]       42
+ 900–950      1000   55,1 %     [ 52,8 % ;  57,5 %]       36
+ 950–1000     1000   55,1 %     [ 52,7 % ;  57,6 %]       36
+1000–1050     1000   54,2 %     [ 51,7 % ;  56,7 %]       29
+1050–1100     1000   50,3 %     [ 47,7 % ;  52,9 %]        2
+1100–1150     1000   52,5 %     [ 49,9 % ;  55,1 %]       17
+1150–1200     1000   53,5 %     [ 50,9 % ;  56,1 %]       24
+1200–1250     1000   55,3 %     [ 52,7 % ;  57,8 %]       37
+1250–1300     1000   61,1 %     [ 58,5 % ;  63,6 %]       78
+1300–1350     1000   54,0 %     [ 51,4 % ;  56,6 %]       28
+1350–1400     1000   51,8 %     [ 49,2 % ;  54,4 %]       13
+1400–1450     1000   52,8 %     [ 50,1 % ;  55,4 %]       19
+1450–1500     1000   53,3 %     [ 50,6 % ;  56,0 %]       23
+1500–1550     1000   54,5 %     [ 51,9 % ;  57,2 %]       32
+1550–1600     1000   51,8 %     [ 49,1 % ;  54,5 %]       13
+1600–1650     1000   54,6 %     [ 52,1 % ;  57,2 %]       32
+1650–1700     1000   53,2 %     [ 51,4 % ;  55,0 %]       22
+1700–1750     1000   50,5 %     [ 47,9 % ;  53,2 %]        4
+1750–1800     1000   52,8 %     [ 49,9 % ;  55,6 %]       19
+1800–1850     1000   53,0 %     [ 50,3 % ;  55,7 %]       21
+1850–1900     1000   50,6 %     [ 49,1 % ;  52,1 %]        4
+1900–1950     1000   52,0 %     [ 49,1 % ;  54,9 %]       14
+1950–2000     1500   51,0 %     [ 49,6 % ;  52,3 %]        7
+Le plus haut gagne significativement plus de points sur 27/36 écarts. Inversions significatives : 0.
+Le score attendu de 57,1 % est compatible avec 16/36 intervalles.
+Scores les plus faibles du palier supérieur · 1050→1100 50,3 % · 1700→1750 50,5 % · 1850→1900 50,6 % · 1950→2000 51,0 % · 1350→1400 51,8 %
+
+CONTRÔLE AU BUDGET DU JEU · 128/128 parties
+2 000 nœuds jusque 1 000 Elo, puis +10 nœuds par point. Au-delà de 1 000, c’est le budget des clandestines. Le mode joueur contre Automate se limite en temps.
+300→350   4 parties   75,0 %
+350→400   8 parties   78,6 %
+400→450   4 parties   37,5 %
+600→650   4 parties   50,0 %
+650→700   8 parties   87,5 %
+700→750   8 parties   21,4 %
+750→800   8 parties   42,9 %
+800→850   4 parties   75,0 %
+1000→1050   4 parties   75,0 %
+1050→1100   8 parties   56,3 %
+1100→1150   4 parties   75,0 %
+1200→1250   4 parties   66,7 %
+1250→1300   8 parties   31,3 %
+1300→1350   4 parties   25,0 %
+1400→1450   4 parties   62,5 %
+1450→1500   8 parties   87,5 %
+1500→1550   4 parties   62,5 %
+1700→1750   4 parties   75,0 %
+1750→1800   8 parties   43,8 %
+1800→1850   4 parties   50,0 %
+1900→1950   4 parties   62,5 %
+1950→2000   12 parties   29,2 %
+
+MATCHS CONTRE STOCKFISH 18 · 100/100 parties
+Stockfish à 2 000 nœuds par coup ; Automate au budget du jeu. Force déclarée de Stockfish mesurée officiellement à une autre cadence.
+Les lignes « Skill 0 » utilisent le premier niveau de Stockfish, pas une attribution d’Elo. Plancher UCI_Elo annoncé : 1320.
+200 contre Skill 0 · 0 V, 0 N, 10 D, 0 NC · 0,0 %
+400 contre Skill 0 · 0 V, 1 N, 9 D, 0 NC · 5,0 %
+700 contre Skill 0 · 0 V, 0 N, 8 D, 2 NC · 0,0 %
+1000 contre Skill 0 · 1 V, 0 N, 7 D, 2 NC · 12,5 %
+1300 contre Skill 0 · 5 V, 1 N, 3 D, 1 NC · 61,1 %
+1350 contre UCI_Elo 1350 · 3 V, 2 N, 4 D, 1 NC · 44,4 %
+1650 contre Skill 0 · 10 V, 0 N, 0 D, 0 NC · 100,0 %
+1650 contre UCI_Elo 1650 · 1 V, 0 N, 9 D, 0 NC · 10,0 %
+2000 contre Skill 0 · 10 V, 0 N, 0 D, 0 NC · 100,0 %
+2000 contre UCI_Elo 2000 · 1 V, 2 N, 4 D, 3 NC · 28,6 %
+
+LÉGALITÉ · nombre de branches à profondeur fixe comparé avec Stockfish
+initiale à 4 demi-coups · 197281 / 197281 OK
+roques à 3 demi-coups · 97862 / 97862 OK
+finale et prises à 4 demi-coups · 43238 / 43238 OK
+prise en passant clouée à 3 demi-coups · 530 / 530 OK
+promotions à 3 demi-coups · 9467 / 9467 OK
+
+TEST DES POIDS POSITIONNELS · évaluation complète contre matériel seul
+Matériel partagé · pion 100, cavalier 320, fou 330, tour 500 et dame 900.
+L’évaluation complète ajoute le placement des pièces, +30 pour la paire de fous, −12 par pion doublé supplémentaire, −10 par pion isolé, et un bonus de pion passé qui augmente quand il avance.
+Les tests retirent ensemble ces termes positionnels. Le moteur, le niveau et le budget sont identiques.
+400 · 120/120 parties · 62 V, 27 N, 22 D, 9 NC · complet 68,0 % [60,2 % ; 74,4 %]
+1000 · 120/120 parties · 69 V, 18 N, 28 D, 5 NC · complet 67,8 % [60,2 % ; 76,2 %]
+1650 · 120/120 parties · 88 V, 8 N, 20 D, 4 NC · complet 79,3 % [72,1 % ; 86,9 %]
+
+ÉVALUATION ET QUALITÉ DES COUPS · 65 mêmes positions proposées à chaque niveau
+Profondeur variable, Stockfish à 12 000 nœuds. La perte est le score du meilleur coup moins celui du coup joué, ramenée à [0, 1000] pour la moyenne.
+Les pertes de centipions sont évaluées sur les cas où les deux scores sont en centipions. Les mats sont comptés séparément.
+toutes (57) · corrélation de rang avec Stockfish · matériau seul 0,86 · évaluation complète 0,87
+ouverture (9) · corrélation de rang avec Stockfish · matériau seul — · évaluation complète 0,77
+milieu (27) · corrélation de rang avec Stockfish · matériau seul 0,85 · évaluation complète 0,87
+tardive (21) · corrélation de rang avec Stockfish · matériau seul 0,91 · évaluation complète 0,90
+Elo   Profondeur    Même coup   Perte moy.   Écarts ≥ 100 cp    Mats trouvés / proposés
+ 200        1,00       15,4 %        230,6          53,7 %    4/4
+ 250        1,00       15,4 %        211,0          50,0 %    4/4
+ 300        1,00       15,4 %        219,1          53,7 %    4/4
+ 350        1,00       18,5 %        219,1          51,9 %    4/4
+ 400        1,94       16,9 %        130,6          34,0 %    3/4
+ 450        1,94       16,9 %        132,4          36,5 %    3/4
+ 500        1,94       15,4 %        137,1          38,5 %    3/4
+ 550        1,94       18,5 %        130,8          36,5 %    3/4
+ 600        1,94       18,5 %        125,6          34,6 %    3/4
+ 650        1,94       20,0 %        107,6          32,7 %    3/4
+ 700        2,15       21,5 %        107,6          36,5 %    4/4
+ 750        2,15       26,2 %         88,4          26,9 %    4/4
+ 800        1,97       24,6 %         86,7          23,1 %    4/4
+ 850        1,97       23,1 %         71,7          23,1 %    4/4
+ 900        1,97       23,1 %         69,5          25,0 %    3/4
+ 950        1,97       24,6 %         68,4          23,1 %    4/4
+1000        1,97       24,6 %         69,8          23,1 %    4/4
+1050        2,09       26,2 %         62,1          19,2 %    4/4
+1100        2,37       27,7 %         69,0          25,0 %    4/4
+1150        2,46       29,2 %         62,4          20,8 %    4/4
+1200        2,49       29,2 %         65,3          20,8 %    4/4
+1250        2,52       32,3 %         51,1          15,1 %    4/4
+1300        2,51       30,8 %         55,1          15,1 %    4/4
+1350        2,54       32,3 %         48,4          13,2 %    4/4
+1400        2,60       32,3 %         53,4          13,2 %    4/4
+1450        2,65       30,8 %         55,7          16,7 %    4/4
+1500        2,82       33,8 %         54,4          14,8 %    4/4
+1550        2,91       33,8 %         56,2          16,7 %    4/4
+1600        3,00       36,9 %         51,5          14,8 %    4/4
+1650        3,09       41,5 %         50,9          14,8 %    4/4
+1700        3,14       44,6 %         47,8          13,0 %    4/4
+1750        3,25       44,6 %         45,1          11,1 %    4/4
+1800        3,34       44,6 %         42,9           9,3 %    4/4
+1850        3,42       43,1 %         46,0           9,3 %    4/4
+1900        3,46       43,1 %         44,9           9,3 %    4/4
+1950        3,51       47,7 %         29,0           5,6 %    4/4
+2000        3,54       47,7 %         29,0           5,6 %    4/4
+
+REPÈRE HUMAIN · parties rapides classées de Lichess en octobre 2026
+180 positions indépendantes, un coup par partie, sur 7682 parties rapides parmi 51219 parties lues. Quota de 20 positions par bande.
+Sur la même position, Stockfish compare le coup humain et celui de l’Automate réglé à la cote arrondie au palier. Analyse à 12 000 nœuds.
+La cote rapide de Lichess suit son propre référentiel. Un échantillon de coups renseigne la précision locale, pas une équivalence de cote.
+Bande   Positions   Comparables en cp   Perte moyenne humain / Automate   Écarts ≥ 100 cp humain / Automate
+ 300–499   20   19   121,4 / 69,6 cp   42,1 % / 21,1 %
+ 500–699   20   17   91,2 / 127,6 cp   23,5 % / 47,1 %
+ 700–899   20   18   65,8 / 140,1 cp   22,2 % / 44,4 %
+ 900–1099   20   20   94,2 / 143,3 cp   35,0 % / 40,0 %
+1100–1299   20   20   35,8 / 118,7 cp   10,0 % / 25,0 %
+1300–1499   20   17   89,8 / 61,6 cp   23,5 % / 17,6 %
+1500–1699   20   20   59,6 / 49,9 cp   20,0 % / 10,0 %
+1700–1899   20   20   37,9 / 32,0 cp   10,0 % / 5,0 %
+1900–2099   20   20   63,6 / 45,9 cp   15,0 % / 20,0 %
+
+RÉGLAGE EN TEMPS DU MODE SOLO · 77 recherches sur un sous-échantillon
+Cet essai a tourné pendant le tournoi avec une machine chargée. Les durées donnent un ordre de grandeur du protocole local.
+200 · 11 positions · budget 300 ms · profondeur moyenne 1,00 · durée moyenne 1 ms
+400 · 11 positions · budget 489 ms · profondeur moyenne 2,00 · durée moyenne 13 ms
+700 · 11 positions · budget 772 ms · profondeur moyenne 3,00 · durée moyenne 82 ms
+1000 · 11 positions · budget 1056 ms · profondeur moyenne 3,00 · durée moyenne 76 ms
+1300 · 11 positions · budget 1339 ms · profondeur moyenne 3,91 · durée moyenne 243 ms
+1650 · 11 positions · budget 1669 ms · profondeur moyenne 4,73 · durée moyenne 592 ms
+2000 · 11 positions · budget 2000 ms · profondeur moyenne 5,36 · durée moyenne 938 ms
+
+PARAMÈTRES DE FORCE AUX RUPTURES DU CODE
+Elo   Prof. cible   Calme   Température   Taux imprécision   Marge
+200   1   0   142   32,0 %   480
+350   1   0   108   27,8 %   445
+400   2   2   98   26,5 %   433
+650   2   2   63   20,2 %   375
+700   3   2   57   19,0 %   363
+750   3   2   52   17,9 %   352
+800   3   4   48   16,7 %   340
+1050   3   4   31   11,5 %   282
+1100   4   4   28   10,6 %   270
+1250   4   4   22   7,9 %   235
+1300   4   8   20   7,1 %   223
+1450   4   8   16   4,8 %   188
+1500   5   8   14   4,1 %   177
+1750   5   8   10   1,4 %   118
+1800   6   8   9   1,0 %   107
+2000   6   8   7   0,0 %   60
+
+LECTURE POUR UNE CALIBRATION ULTÉRIEURE
+Mesurer en priorité les changements brusques de profondeur et de recherche de calme, puis le tirage des coups proches. Tous ces paramètres influencent la force affichée.
+Garder des ouvertures et des parties humaines hors du lot de réglage pour confirmer les changements sur des positions distinctes.
+Pour attribuer un effet à un poids précis, rejouer les mêmes paires en modifiant un seul terme, puis confirmer au budget du jeu.
+
+REPRODUCTIBILITÉ
+Ouvertures · https://github.com/lichess-org/chess-openings (révision dans data/lichess-revision.txt, CC0).
+Stockfish 18 · https://github.com/official-stockfish/Stockfish/releases/tag/sf_18
+Les fichiers JSONL conservent les coups UCI, l’ouverture, les couleurs et le résultat de chaque partie.
+Les ouvertures sont filtrées par l’évaluation du moteur. Les coups humains proviennent du début de l’export mensuel.
+Le test de corrélation mesure la qualité de l’évaluation statique par rapport à une recherche Stockfish. Les poids individuels ne sont pas identifiables sur ce seul test.

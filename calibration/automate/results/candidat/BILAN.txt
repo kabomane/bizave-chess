@@ -1,0 +1,82 @@
+AUTOMATE · LISSAGE DE LA DIFFICULTÉ ET PRÉFÉRENCES DES PIÈCES ET DALLES
+
+La copie du jeu reste la référence. Le candidat se trouve dans calibration/automate/candidat.
+Le grand tournoi initial et ses 37 000 parties restent dans le rapport de référence.
+Les nouveaux essais rejouent les mêmes départs et graines, par paires de couleurs inversées.
+
+TEST DES TRANSITIONS · 2 304 parties à budget réduit
+Écart          base          lisse          tirage                   · score du palier supérieur
+ 350 → 400     82,4 % (91/96)    78,9 % (90/96)    73,4 % (94/96)
+ 650 → 700     50,0 % (93/96)    58,9 % (95/96)    59,8 % (92/96)
+ 750 → 800     65,8 % (92/96)    56,4 % (94/96)    61,4 % (92/96)
+1050 → 1100    56,8 % (96/96)    57,3 % (96/96)    59,0 % (94/96)
+1250 → 1300    65,8 % (95/96)    54,7 % (95/96)    52,6 % (95/96)
+1450 → 1500    58,9 % (96/96)    52,6 % (95/96)    46,9 % (96/96)
+1750 → 1800    53,6 % (96/96)    54,2 % (96/96)    51,0 % (96/96)
+1950 → 2000    51,1 % (94/96)    51,1 % (94/96)    53,6 % (96/96)
+base · écart moyen absolu par rapport à 57,1 % · 7,7 points de pourcentage
+lisse · écart moyen absolu par rapport à 57,1 % · 5,1 points de pourcentage
+tirage · écart moyen absolu par rapport à 57,1 % · 6,2 points de pourcentage
+
+CONTRÔLE AU BUDGET EN NŒUDS DU JEU · 192 parties
+Écart          base          lisse                   · score du palier supérieur
+ 350 → 400     85,5 % (31/32)    74,2 % (31/32)
+ 750 → 800     64,5 % (31/32)    56,5 % (31/32)
+1050 → 1100    62,5 % (32/32)    51,6 % (32/32)
+base · écart moyen absolu par rapport à 57,1 % · 13,7 points de pourcentage
+lisse · écart moyen absolu par rapport à 57,1 % · 7,8 points de pourcentage
+
+Le profil lissé étale la montée de profondeur et de recherche tactique. Il garde le tirage d’origine.
+Le profil tirage réduit aussi la température et le taux d’imprécision. Il donne des écarts moins réguliers sur les transitions testées que le lissage seul.
+
+PRÉFÉRENCES · mêmes paliers, un camp avec le filtre et l’autre sans
+Les quatre signaux combinent la capture d’une finition, la capture sur une dalle, la protection d’une finition et la protection sur une dalle. Une dalle compte dans les deux camps.
+Le moteur choisit d’abord son coup normalement. Le filtre s’ouvre sur 20 % des appels éligibles, à score exact compris entre le score initial et +12 centipions.
+Une recherche tactique supplémentaire à fenêtre complète doit confirmer le coup. Elle compare les deux coups à profondeur égale et abandonne le changement si un contrôle manque de budget.
+L’échantillon est volontairement riche en finitions et en dalles. Tous les paliers 200–2000 ont 32 parties.
+Une nulle vaut un demi-point. Les parties au plafond sont écartées du score. L’intervalle à 95 % utilise les paires de couleurs terminées.
+Ensemble · 1150/1184 parties conclues · 49,6 % [47,9 % ; 50,7 %] · 340 coups modifiés sur 75167 tours décorés (0,5 %)
+200 · 30/32 conclues · 53,3 % [42,2 % ; 61,3 %]
+250 · 30/32 conclues · 41,7 % [32,5 % ; 50,8 %]
+300 · 30/32 conclues · 53,3 % [41,1 % ; 66,0 %]
+350 · 29/32 conclues · 50,0 % [41,1 % ; 58,9 %]
+400 · 26/32 conclues · 48,1 % [41,4 % ; 54,8 %]
+450 · 31/32 conclues · 48,4 % [40,1 % ; 53,2 %]
+500 · 30/32 conclues · 46,7 % [32,0 % ; 53,7 %]
+550 · 28/32 conclues · 48,2 % [40,2 % ; 56,3 %]
+600 · 32/32 conclues · 48,4 % [38,0 % ; 58,9 %]
+650 · 31/32 conclues · 50,0 % [40,8 % ; 55,8 %]
+700 · 32/32 conclues · 45,3 % [40,4 % ; 50,3 %]
+750 · 32/32 conclues · 51,6 % [44,5 % ; 58,6 %]
+800 · 31/32 conclues · 48,4 % [38,6 % ; 54,8 %]
+850 · 31/32 conclues · 41,9 % [32,5 % ; 50,8 %]
+900 · 32/32 conclues · 50,0 % [50,0 % ; 50,0 %]
+950 · 32/32 conclues · 45,3 % [36,1 % ; 54,5 %]
+1000 · 31/32 conclues · 53,2 % [41,6 % ; 61,8 %]
+1050 · 32/32 conclues · 43,8 % [33,3 % ; 54,2 %]
+1100 · 32/32 conclues · 51,6 % [48,5 % ; 54,6 %]
+1150 · 32/32 conclues · 45,3 % [37,3 % ; 53,3 %]
+1200 · 28/32 conclues · 60,7 % [51,0 % ; 72,1 %]
+1250 · 30/32 conclues · 61,7 % [52,3 % ; 71,1 %]
+1300 · 32/32 conclues · 51,6 % [44,5 % ; 58,6 %]
+1350 · 32/32 conclues · 46,9 % [39,3 % ; 54,5 %]
+1400 · 32/32 conclues · 50,0 % [39,0 % ; 61,0 %]
+1450 · 32/32 conclues · 46,9 % [38,1 % ; 55,7 %]
+1500 · 30/32 conclues · 48,3 % [42,5 % ; 54,1 %]
+1550 · 32/32 conclues · 53,1 % [48,9 % ; 57,3 %]
+1600 · 32/32 conclues · 50,0 % [45,5 % ; 54,5 %]
+1650 · 32/32 conclues · 48,4 % [45,4 % ; 51,5 %]
+1700 · 32/32 conclues · 50,0 % [40,0 % ; 60,0 %]
+1750 · 32/32 conclues · 46,9 % [37,0 % ; 56,8 %]
+1800 · 32/32 conclues · 54,7 % [43,5 % ; 65,8 %]
+1850 · 32/32 conclues · 48,4 % [41,4 % ; 55,5 %]
+1900 · 32/32 conclues · 43,8 % [36,7 % ; 50,8 %]
+1950 · 32/32 conclues · 53,1 % [45,5 % ; 60,7 %]
+2000 · 32/32 conclues · 57,8 % [47,1 % ; 68,5 %]
+
+CONTRE-VÉRIFICATION DES COUPS MODIFIÉS AVEC STOCKFISH 18
+35 000 nœuds à la racine, avec la même position et les mêmes réglages pour les deux coups. L’audit force l’ouverture du filtre pour observer des remplacements.
+Pour chaque version, la sélection retient jusqu’à quatre remplacements par palier. Les deux lots de positions peuvent donc différer.
+Sans vérification tactique · 99 changements, 96 comparables en centipions · différence moyenne 26.1 cp · dégradations d’au moins 100 cp 12 · avantage de mat perdu 0 · mat nouvellement concédé 1.
+Avec vérification tactique · 43 changements, 43 comparables en centipions · différence moyenne 95.0 cp · dégradations d’au moins 100 cp 1 · avantage de mat perdu 0 · mat nouvellement concédé 0.
+Les résultats par palier sont exploratoires. La protection du score du moteur est un garde-fou. La précision réelle demande une mesure statistique.

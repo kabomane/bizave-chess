@@ -1,0 +1,35 @@
+# Bizave Chess
+
+Jeu d’échecs solo contre l’Automate. Compose ton armée, collectionne des finitions, équipe ton échiquier et regarde les parties clandestines simulées. Les jetons et les mises font partie de l’économie du jeu.
+
+[Jouer à Bizave Chess](https://chess-kabomane.web.app/)
+
+## Lancer en local
+
+Prérequis · Node.js 22.18 ou plus récent et npm. Les scripts de calibration utilisent Node.js 24.
+
+```sh
+npm ci
+npm run dev
+```
+
+Ouvre [localhost:5173](http://localhost:5173/). Pour tester sur un téléphone connecté au même réseau, utilise `npm run dev:lan` puis l’adresse **Network** affichée par Vite.
+
+## Vérifier et compiler
+
+```sh
+npm test
+npm run build
+npm run preview
+```
+
+La compilation produit le site statique dans `dist/`. Le jeu enregistre la progression dans IndexedDB, par navigateur et par origine. Une sauvegarde créée sur localhost ou sur une adresse réseau reste associée à cette adresse.
+
+## Documentation
+
+- [Architecture, sauvegarde et moteur](docs/architecture.md)
+- [Déploiement Firebase Hosting](docs/deploiement.md)
+- [Calibration de l’Automate et résultats](calibration/automate/README.md)
+- [Profil calibré et préférences cosmétiques](calibration/automate/candidat/README.md)
+
+Les licences des polices sont dans [public/licenses](public/licenses/). Le corpus d’ouvertures Lichess est accompagné de [sa licence CC0](calibration/automate/data/LICENCE-OUVERTURES.txt).

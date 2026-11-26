@@ -1,0 +1,32 @@
+[
+  {
+    "name": "initiale",
+    "depth": 4,
+    "automate": 197281,
+    "stockfish": 197281
+  },
+  {
+    "name": "roques",
+    "depth": 3,
+    "automate": 97862,
+    "stockfish": 97862
+  },
+  {
+    "name": "finale et prises",
+    "depth": 4,
+    "automate": 43238,
+    "stockfish": 43238
+  },
+  {
+    "name": "prise en passant clouée",
+    "depth": 3,
+    "automate": 530,
+    "stockfish": 530
+  },
+  {
+    "name": "promotions",
+    "depth": 3,
+    "automate": 9467,
+    "stockfish": 9467
+  }
+]
