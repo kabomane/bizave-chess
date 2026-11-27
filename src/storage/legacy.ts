@@ -1,6 +1,7 @@
 import engine, { type Position } from '../chess/engine'
 import { CONFIG, cost, matchBot, VARIANTS, type Variant } from '../game/config'
 import type { Game, History, Loss, Marker, Piece, Save, Settings, Summary } from '../game/model'
+import { emptyClocks } from '../game/timers'
 
 const legacySaveKey = 'chessproject.save.v1'
 
@@ -29,7 +30,7 @@ type OldSummary = Omit<Summary, 'id' | 'notation' | 'lost' | 'coll'> & {
   lostPromo?: Loss[]
   coll: number
 }
-type OldGame = Omit<Game, 'id' | 'lost' | 'consumed' | 'transformedValue' | 'last'> & {
+type OldGame = Omit<Game, 'id' | 'lost' | 'consumed' | 'transformedValue' | 'last' | 'clocks'> & {
   lostIds?: number[]
   lostPromos?: { promo: Piece['type']; variant: Variant }[]
   consumed?: number[]
@@ -79,9 +80,11 @@ export function migrateSave(fresh: Save): Save {
       return sum + (piece ? cost(piece.type, piece.variant) : 0)
     }, 0)
     for (const id of [...lostIds, ...consumed]) byId.delete(id)
+    const bot = data.bot ?? matchBot(old.elo ?? fresh.elo)
     game = {
       ...data, me: data.me ?? 'w', id: 'legacy-' + legacy.startedAt,
-      bot: data.bot ?? matchBot(old.elo ?? fresh.elo),
+      clocks: emptyClocks(),
+      bot: { ...bot, elo: Math.max(CONFIG.eloFloor, bot.elo) },
       last: data.last && { ...data.last, flag: '' },
       fv: data.fv ?? Array(128).fill(null),
       captures: (data.captures ?? []).map(normalizeMarker),
@@ -91,6 +94,7 @@ export function migrateSave(fresh: Save): Save {
   }
   const summary = old.lastSummary
   const { coins, lineup, lastDaily, lastWeekly, stats, elo, eloPeak, seed, merchantBought } = old
+  const rating = Math.max(CONFIG.eloFloor, elo ?? fresh.elo)
   const history = (old.history ?? []).slice(0, CONFIG.historyLimit)
   const lastSummary: Summary | null = summary && {
     ...summary, id: 'legacy-summary-' + summary.date, notation: [], coll: Math.round((summary.coll ?? 0) * 100),
@@ -98,7 +102,7 @@ export function migrateSave(fresh: Save): Save {
   }
   return {
     ...fresh, coins, lineup, lastDaily, lastWeekly, stats: { ...fresh.stats, ...stats },
-    history, elo: elo ?? fresh.elo, eloPeak: eloPeak ?? elo ?? fresh.eloPeak,
+    history, elo: rating, eloPeak: Math.max(rating, eloPeak ?? fresh.eloPeak),
     seed: seed ?? fresh.seed, merchantBought: merchantBought ?? fresh.merchantBought, game,
     nextId: Math.max(fresh.nextId, old.nextId || 1, ...pieces.map(piece => piece.id + 1)),
     pieces: [...byId.values()].map(piece => game ? piece : { ...piece, status: 'reserve' }),

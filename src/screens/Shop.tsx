@@ -10,6 +10,7 @@ import { PurchaseButton } from '../ui/PurchaseButton'
 import { BoardThemes } from './BoardThemes'
 import { Marketplace, MarketSelling } from './Marketplace'
 import { TileShop } from './TileShop'
+import { TimerShop } from './TimerShop'
 
 const pieceShops: [ShopTab, string][] = [['atelier', 'Atelier'], ['marchand', 'Marchand'], ['marketplace', 'Marketplace']]
 const saleShops: [ShopTab, string][] = [['annonces', 'Marketplace'], ['revente', 'Revente directe']]
@@ -31,6 +32,7 @@ export function Shop() {
           <button type="button" aria-pressed={buyingPieces} onClick={() => { if (!buyingPieces) go('shop', 'atelier') }}>Pièces</button>
           <button type="button" aria-pressed={shop === 'echiquiers'} onClick={() => go('shop', 'echiquiers')}>Skins</button>
           <button type="button" aria-pressed={shop === 'dalles'} onClick={() => go('shop', 'dalles')}>Dalles</button>
+          <button type="button" aria-pressed={shop === 'chronometres'} onClick={() => go('shop', 'chronometres')}>Chronos</button>
         </div>}
       </div>
       <div className="shop-content">
@@ -47,6 +49,7 @@ export function Shop() {
         {shop === 'revente' && <DirectResale />}
         {shop === 'echiquiers' && <BoardThemes />}
         {shop === 'dalles' && <TileShop />}
+        {shop === 'chronometres' && <TimerShop />}
       </div>
     </div>
   </div>

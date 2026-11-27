@@ -3,6 +3,7 @@ import type { BoardCollection, BoardTheme } from './boardThemes'
 import type { MatchTiles, TileCollection, TilePlacement, TileResult } from './boardTiles'
 import type { Bot, KingVariant, Result, Variant } from './config'
 import type { MarketState } from './marketplace'
+import type { EquipmentCollection, IncrementInstance, MatchClocks, TimerInstance, TimerReceipt } from './timers'
 
 export interface Piece {
   id: number
@@ -39,6 +40,7 @@ export interface Game {
   fv: (Variant | null)[]
   special: boolean
   intro: boolean
+  clocks: MatchClocks
   moves: string[]
   reps: Record<string, number>
   captures: Marker[]
@@ -89,6 +91,7 @@ export interface Summary extends History {
   replace: number
   tiles?: TileResult
   kingFinish?: { variant: KingVariant; streak: number; bonus: number; lostValue: number }
+  timer?: TimerReceipt
   captures: Marker[]
   lost: Loss[]
   consumed: number
@@ -113,6 +116,8 @@ export interface Profile {
   merchantSeenVisit?: number
   boardCollection: BoardCollection
   boardTiles: TileCollection
+  timers: EquipmentCollection<TimerInstance>
+  increments: EquipmentCollection<IncrementInstance>
   market: MarketState
 }
 

@@ -2,16 +2,18 @@ import Dexie, { type EntityTable, type Table } from 'dexie'
 import type { Move } from '../chess/engine'
 import { BOARD_THEMES, startingBoardCollection, type BoardTheme } from '../game/boardThemes'
 import { emptyTileCollection, equipTile, TILE_CATALOG, type TileId } from '../game/boardTiles'
-import type { ClandestineMatch, ClandestineSchedule } from '../game/clandestine'
+import { isObsoleteSport, type ClandestineMatch, type ClandestineSchedule } from '../game/clandestine'
 import { CONFIG, cost, LIMIT, MIN_KING_PRICE, resale, setPrice, SLOTS, TYPES, type ArmyType, type StandardVariant } from '../game/config'
 import { bonuses, kingFinishes, merchant, newPiece } from '../game/economy'
 import { availableNpcOffer, freshMarket, makeListing, marketHasUpdates, offerExpiresAt, progressListing, validAskingPrice } from '../game/marketplace'
-import { beginMatch, finished, makeLineup, playMove, settleMatch, validLineup } from '../game/match'
+import { beginMatch, finished, makeLineup, playMove, readyMatch, settleMatch, timedOut, validLineup } from '../game/match'
 import type { Game, History, Piece, Preset, Profile, Save, Settings, Summary } from '../game/model'
+import { emptyEquipment, equipTimeEquipment, EQUIPMENT_USES, INCREMENT_CATALOG, normalizeClocks, TIMER_CATALOG,
+  type IncrementType, type TimerType } from '../game/timers'
 import { createClandestineStorage, type ClandestineCommand } from './clandestine'
 import { discardLegacySave, linkLegacyReceipt, migrateSave, migrateSettings } from './legacy'
 
-type Purchase = 'buy' | 'buySet' | 'offer' | 'theme' | 'tile' | 'marketBuy'
+type Purchase = 'buy' | 'buySet' | 'offer' | 'theme' | 'tile' | 'marketBuy' | 'timer' | 'increment'
 type LedgerEntry = {
   id?: number
   kind: Purchase | 'claim' | 'sell' | 'match' | 'marketSell'
@@ -38,8 +40,11 @@ export type Command =
   | { name: 'preset'; preset: Preset }
   | { name: 'slot'; square: string; id: number | null }
   | { name: 'equipKing'; id: number | null }
-  | { name: 'start' }
-  | ({ name: 'ready' | 'resign' } & GameAction)
+  | { name: 'buyTimer'; type: TimerType }
+  | { name: 'buyIncrement'; type: IncrementType }
+  | { name: 'equipTimer' | 'equipIncrement'; id: number | null }
+  | { name: 'start'; id: string }
+  | ({ name: 'ready' | 'resign' | 'timeout' } & GameAction)
   | ({ name: 'move'; move: MoveRequest; by: 'player' | 'bot' } & GameAction)
   | ClandestineCommand
 
@@ -53,6 +58,7 @@ export type Feedback = {
 }
 
 const KEY = 'local'
+export const unlimitedTokens = import.meta.env.DEV && import.meta.env.VITE_UNLIMITED_TOKENS === '1'
 const db = new Dexie('chess-project') as Dexie & {
   profile: Table<Profile, string>
   inventory: EntityTable<Piece, 'id'>
@@ -140,6 +146,27 @@ db.version(9).stores({}).upgrade(async transaction => {
   const matches = transaction.table<ClandestineMatch & { test?: true }, string>('clandestineMatches')
   await matches.filter(match => match.test === true).delete()
 })
+db.version(10).stores({}).upgrade(async transaction => {
+  await transaction.table<Profile, string>('profile').toCollection().modify(profile => {
+    profile.timers ??= emptyEquipment()
+    profile.increments ??= emptyEquipment()
+  })
+  await transaction.table<Game, string>('active').toCollection().modify(game => {
+    game.clocks = normalizeClocks(game.clocks)
+  })
+})
+db.version(11).stores({}).upgrade(async transaction => {
+  await transaction.table<Profile, string>('profile').toCollection().modify(profile => {
+    profile.elo = Math.max(CONFIG.eloFloor, profile.elo)
+    profile.eloPeak = Math.max(profile.elo, profile.eloPeak ?? profile.elo)
+  })
+  await transaction.table<Game, string>('active').toCollection().modify(game => {
+    game.bot.elo = Math.max(CONFIG.eloFloor, game.bot.elo)
+  })
+  const matches = transaction.table<ClandestineMatch, string>('clandestineMatches')
+  const purged = await matches.filter(match => isObsoleteSport(match.sportVersion)).delete()
+  if (purged && !await matches.count()) await transaction.table('clandestineScheduler').clear()
+})
 const clandestine = createClandestineStorage(db, db.clandestineMatches, db.clandestineScheduler, db.profile, KEY)
 const saveTables = [db.profile, db.inventory, db.active, db.receipts, db.ledger, ...clandestine.tables]
 export const synchronizeClandestine = clandestine.synchronize
@@ -160,6 +187,11 @@ async function recordMatch(save: Save, game: Game, result: Summary['result'], wh
   return summary
 }
 
+async function finishMatch(save: Save, game: Game, result: Summary['result'], why: string, now: number): Promise<Feedback> {
+  const summary = await recordMatch(save, game, result, why, now)
+  return { changed: true, summary, finalPosition: why === 'Abandon' ? undefined : game, audio: result === 'win' ? 'end' : 'tap' }
+}
+
 const defaults: Settings = { theme: 'system', sound: true }
 
 function freshSave(now: number): Save {
@@ -170,6 +202,7 @@ function freshSave(now: number): Save {
     seed: crypto.getRandomValues(new Uint32Array(1))[0], merchantBought: { visit: null, idx: [] },
     boardCollection: startingBoardCollection(),
     boardTiles: emptyTileCollection(),
+    timers: emptyEquipment(), increments: emptyEquipment(),
     market: freshMarket(),
   }
   for (const type of ['r', 'n', 'b', 'q', 'p'] as const) {
@@ -196,16 +229,33 @@ async function writeSave(save: Save, previous: Map<number, Piece>) {
 
 export function initialize() {
   return db.transaction('rw', [db.profile, db.inventory, db.active, db.settings, db.receipts, db.ledger], async () => {
+    const now = Date.now()
+    let resumedReceipt: Summary | undefined
     if (!await db.profile.get(KEY)) {
-      const save = migrateSave(freshSave(Date.now()))
+      const save = migrateSave(freshSave(now))
       if (save.lastSummary) await db.receipts.add(save.lastSummary)
       if (save.game && !save.game.intro) {
         const end = finished(save.game)
-        if (end) await recordMatch(save, save.game, ...end, Date.now())
+        if (end) await recordMatch(save, save.game, ...end, now)
       }
       await writeSave(save, new Map())
+    } else {
+      const active = await db.active.get(KEY)
+      if (active) {
+        active.clocks = normalizeClocks(active.clocks)
+        const end = timedOut(active, now)
+        if (end) {
+          const save = await readSnapshot()
+          if (save) {
+            const previous = new Map(save.pieces.map(piece => [piece.id, { ...piece }]))
+            resumedReceipt = await recordMatch(save, active, ...end, now)
+            await writeSave(save, previous)
+          }
+        }
+      }
     }
     if (!await db.settings.get(KEY)) await db.settings.put(migrateSettings(defaults), KEY)
+    return resumedReceipt
   })
 }
 
@@ -223,7 +273,8 @@ async function readSnapshot(): Promise<Save | undefined> {
   return profile && {
     ...profile, boardCollection: profile.boardCollection ?? startingBoardCollection(), market: profile.market ?? freshMarket(),
     boardTiles: profile.boardTiles ?? emptyTileCollection(),
-    pieces, game: active ?? null,
+    timers: profile.timers ?? emptyEquipment(), increments: profile.increments ?? emptyEquipment(),
+    pieces, game: active ? { ...active, clocks: normalizeClocks(active.clocks) } : null,
   }
 }
 
@@ -246,9 +297,10 @@ export function changeSettings(change: Partial<Settings>) {
   })
 }
 
-const commandsWithoutWallet = new Set<Command['name']>(['preset', 'slot', 'start', 'equipKing', 'equipTheme', 'equipTile', 'marketList', 'marketWithdraw'])
+const commandsWithoutWallet = new Set<Command['name']>(['preset', 'slot', 'start', 'equipKing', 'equipTheme', 'equipTile',
+  'equipTimer', 'equipIncrement', 'marketList', 'marketWithdraw'])
 
-function randomId() {
+export function randomId() {
   return Array.from(crypto.getRandomValues(new Uint32Array(4)), part => part.toString(16).padStart(8, '0')).join('')
 }
 
@@ -260,8 +312,24 @@ export async function commit(command: Command): Promise<Feedback> {
     const result = await db.transaction('rw', saveTables, async () => {
       const save = await readSnapshot()
       if (!save || (waitingSaveSeed !== undefined && waitingSaveSeed !== save.seed)) return { feedback: { changed: false } }
-      const previous = new Map(save.pieces.map(piece => [piece.id, { ...piece }]))
+      const { game } = save
+      const gameAction = command.name === 'ready' || command.name === 'resign' || command.name === 'move' || command.name === 'timeout'
+      if (gameAction && (!game || command.id !== game.id || command.ply !== game.moves.length)) return { feedback: { changed: false } }
       const now = Date.now()
+      const end = game && timedOut(game, now)
+      if (command.name === 'timeout' && !end) return { feedback: { changed: false } }
+      const previous = new Map(save.pieces.map(piece => [piece.id, { ...piece }]))
+      if (game && end) {
+        const feedback = await finishMatch(save, game, ...end, now)
+        await writeSave(save, previous)
+        return { feedback }
+      }
+      // A timed move must not wait for an unrelated clandestine simulation to complete.
+      if (gameAction && game && (game.clocks.w || game.clocks.b)) {
+        const feedback = await applyCommand(save, command, now)
+        if (feedback.changed) await writeSave(save, previous)
+        return { feedback }
+      }
       const previousCoins = save.coins
       const marketChanged = marketHasUpdates(save.market, now)
       const { time, waiting } = await clandestine.advance(save, now, marketChanged || !commandsWithoutWallet.has(command.name))
@@ -282,7 +350,7 @@ export async function commit(command: Command): Promise<Feedback> {
       return { feedback: sales.length ? { ...feedback, audio: feedback.audio ?? 'coin' as const } : feedback }
     })
     if (result.feedback) return result.feedback
-    await clandestine.prepare(result.waiting)
+    await clandestine.waitForProgress(result.waiting)
   }
 }
 
@@ -322,50 +390,69 @@ async function applyCommand(save: Save, command: Command, now: number): Promise<
     await db.ledger.add({ kind, amount, reference, at: now })
   }
 
-  const canBuy = (price: number) => save.coins >= price
+  const canBuy = (price: number) => unlimitedTokens || save.coins >= price
 
   async function pay(kind: Purchase, price: number, reference: string) {
-    save.coins -= price
-    save.stats.spent += price
-    await log(kind, -price, reference)
-  }
-
-  async function finish(game: Game, result: Summary['result'], why: string): Promise<Feedback> {
-    const summary = await recordMatch(save, game, result, why, now)
-    return { changed: true, summary, finalPosition: why === 'Abandon' ? undefined : game, audio: result === 'win' ? 'end' : 'tap' }
+    const amount = unlimitedTokens ? 0 : -price
+    save.coins += amount
+    save.stats.spent -= amount
+    await log(kind, amount, reference)
   }
 
   const game = save.game
-  if (command.name === 'ready' || command.name === 'resign' || command.name === 'move') {
-    if (!game || command.id !== game.id || (command.name !== 'resign' && command.ply !== game.moves.length)) return unchanged
+  if (game) {
     if (command.name === 'ready') {
       if (!game.intro) return unchanged
-      game.intro = false
-      const end = finished(game)
-      return end ? finish(game, ...end) : { changed: true, audio: 'tap' }
+      const end = readyMatch(game, now)
+      return end ? finishMatch(save, game, ...end, now) : { changed: true, audio: 'tap' }
     }
     if (game.intro) return unchanged
-    if (command.name === 'resign') return finish(game, 'loss', 'Abandon')
+    if (command.name === 'resign') return finishMatch(save, game, 'loss', 'Abandon', now)
     if (command.name === 'move') {
       if ((command.by === 'player') !== (game.me === game.pos.turn)) return unchanged
       const preexistingEnd = finished(game)
-      if (preexistingEnd) return finish(game, ...preexistingEnd)
-      const played = playMove(save, game, command.move)
+      if (preexistingEnd) return finishMatch(save, game, ...preexistingEnd, now)
+      const played = playMove(save, game, command.move, now)
       if (!played) return unchanged
-      const end = finished(game)
-      if (end) return finish(game, ...end)
+      if (played.end) return finishMatch(save, game, ...played.end, now)
       return {
         changed: true,
         audio: /[+#]/.test(played.notation) ? 'check' : played.capture ? 'capture' : 'move',
       }
     }
+    return unchanged
   }
-  if (game) return unchanged
 
   switch (command.name) {
     case 'start':
-      save.game = beginMatch(save, randomId(), now)
+      if (!command.id || await db.receipts.get(command.id)) return unchanged
+      save.game = beginMatch(save, command.id, now)
       return { changed: true, audio: 'tap' }
+    case 'buyTimer': {
+      const model = TIMER_CATALOG.find(item => item.type === command.type)
+      if (!model) return unchanged
+      if (!canBuy(model.price)) return { changed: false, message: 'Ton solde ne suffit plus.' }
+      const { price, ...timer } = model
+      const id = save.nextId++
+      save.timers.owned.push({ ...timer, id, purchasedAt: now, purchasePrice: price, bonusCurveVersion: 1, remainingUses: EQUIPMENT_USES })
+      await pay('timer', price, String(id))
+      return { changed: true, audio: 'coin' }
+    }
+    case 'buyIncrement': {
+      const model = INCREMENT_CATALOG.find(item => item.type === command.type)
+      if (!model) return unchanged
+      if (!canBuy(model.price)) return { changed: false, message: 'Ton solde ne suffit plus.' }
+      const { price, ...increment } = model
+      const id = save.nextId++
+      save.increments.owned.push({ ...increment, id, purchasedAt: now, purchasePrice: price, remainingUses: EQUIPMENT_USES })
+      await pay('increment', price, String(id))
+      return { changed: true, audio: 'coin' }
+    }
+    case 'equipTimer':
+    case 'equipIncrement':
+      return equipTimeEquipment(save, command.name === 'equipTimer' ? 'timers' : 'increments', command.id)
+        ? { changed: true, audio: 'tap' }
+        : { changed: false, message: 'Cet équipement ne peut plus être utilisé.' }
     case 'buyTheme':
     case 'equipTheme': {
       const theme = BOARD_THEMES[command.theme]

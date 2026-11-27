@@ -1,0 +1,20 @@
+[
+  {
+    "anchor": "Stockfish UCI_Elo 1320",
+    "elo": 1320,
+    "played": 8,
+    "unfinished": 0,
+    "score": 0.5625,
+    "timeouts": 0,
+    "nodes": 12000
+  },
+  {
+    "anchor": "Stockfish UCI_Elo 1600",
+    "elo": 1600,
+    "played": 8,
+    "unfinished": 0,
+    "score": 0.375,
+    "timeouts": 0,
+    "nodes": 12000
+  }
+]

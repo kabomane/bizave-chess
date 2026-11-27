@@ -1,22 +1,112 @@
-import engine, { type Color, type Level, type Move, type MovePreference, type Position } from './engine'
+import engine, { type Color, type Level, type Move, type MovePrior, type MovePreference, type Position } from './engine'
 import { captureSquare, castleRookMove } from './moveSquares'
-import { botLevel, isCollection, type Variant } from '../game/config'
+import { isCollection, type Variant } from '../game/config'
 import type { TilePlacement } from '../game/boardTiles'
+import { bookCandidates, drawBookMove } from './book'
+import niveaux from './niveaux.json'
 
 const ramp = (elo: number, start: number, end: number) => Math.min(1, Math.max(0, (elo - start) / (end - start)))
-const depthRamps = [[200, 600], [525, 875], [900, 1300], [1250, 1750], [1600, 2000]]
 const roundSample = (value: number, random: () => number) => Math.floor(value) + Number(random() < value % 1)
 
-export function calibratedLevel(elo: number, random: () => number): Level {
-  const depth = roundSample(1 + depthRamps.reduce((sum, [start, end]) => sum + ramp(elo, start, end), 0), random)
-  const q = roundSample(2 * ramp(elo, 300, 550) + 2 * ramp(elo, 675, 1000) + 4 * ramp(elo, 1075, 1550), random)
-  return { ...botLevel(elo), depth, q }
+// ===== Profil humain (moteur v3) =====
+export const MIN_ELO = 400
+export const MAX_ELO = 2000
+
+/** Force interne t ∈ [0, 1] pour un Elo affiché, lue dans la table produite par le banc de calibration. */
+export function strength(elo: number) {
+  const points = niveaux.points as [number, number][]
+  if (elo <= points[0][0]) return points[0][1]
+  for (let index = 1; index < points.length; index++) {
+    const [x1, y1] = points[index]
+    const [x0, y0] = points[index - 1]
+    if (elo <= x1) return y0 + (y1 - y0) * (elo - x0) / (x1 - x0)
+  }
+  return points[points.length - 1][1]
 }
 
-export const calibratedNodeBudget = (elo: number) => 2_000 + Math.max(0, Math.min(2000, elo) - 1000) * 10
+export function automateLevel(elo: number, random: () => number): Level {
+  const t = strength(elo)
+  const nominal = MIN_ELO + t * (MAX_ELO - MIN_ELO)
+  const expert = ramp(t, .80, 1)
+  const depth = roundSample(1 + ramp(nominal, 400, 800) + ramp(nominal, 700, 1200) + ramp(nominal, 1100, 1600) +
+    ramp(nominal, 1500, 2000) + 2 * expert, random)
+  // Once enabled, the tactical extension stays short so it cannot crowd out the deeper main search.
+  const q = roundSample(.55 + 3.45 * ramp(nominal, 400, 900), random)
+  // Introduce the opponent's reply gradually in the short search.
+  const reply = ramp(nominal, 900, 1250)
+  const blind = reply === 1 || (reply > 0 && random() < reply) ? 2 : 1
+  return {
+    human: true, depth, q,
+    temp: Math.round((60 * .12 ** t + 4) * (1 - .28 * expert)),
+    miss: Math.round(.65 * (.38 * (1 - t) ** 1.4 + .03) * 1000) / 1000,
+    blind,
+    natural: Math.round((1 - .6 * t) * 100) / 100,
+    rate: 0, margin: 0, time: 0,
+  }
+}
+
+/** Budget de recherche par coup, avec une marge supplémentaire pour les paliers experts. */
+export function automateBudget(elo: number) {
+  const t = strength(elo)
+  return Math.round(4_000 + 96_000 * t + 45_000 * ramp(t, .80, 1) ** 2)
+}
+
+/** Bonus en centipions pour les coups qu'un humain regarde en premier. */
+export function naturalPrior(lastTo = -1): MovePrior {
+  return (position, move) => {
+    const type = move.piece.toLowerCase()
+    const white = position.turn === 'w'
+    const ply = (position.full - 1) * 2 + (white ? 0 : 1)
+    const rank = (square: number) => white ? square >> 4 : 7 - (square >> 4)
+    const file = (square: number) => square & 7
+    let bonus = 0
+    if (move.captured) bonus += 20
+    if (move.captured && move.to === lastTo) bonus += 25
+    if (move.flag === 'k' || move.flag === 'q') bonus += 30
+    if (ply < 20) {
+      if ((type === 'n' || type === 'b') && rank(move.from) === 0) bonus += 20
+      if (type === 'p' && (file(move.from) === 3 || file(move.from) === 4)) bonus += 15
+      if (type === 'n' && (file(move.to) === 0 || file(move.to) === 7)) bonus -= 25
+      if (type === 'p' && (file(move.from) === 0 || file(move.from) === 7)) bonus -= 20
+      if (type === 'q') bonus -= 15
+      if (type === 'k' && !move.flag) bonus -= 30
+    }
+    return bonus
+  }
+}
+
+export type AutomateRandoms = { level: () => number; move: () => number; book: () => number; cosmetic: () => number }
+
+/**
+ * Coup de l'Automate, identique en solo et en clandestine :
+ * 1. livre humain du niveau, avec les préférences de finitions et de dalles entre coups du livre aussi fréquents ;
+ * 2. sinon recherche et modèle d'erreur humain, puis vérification tactique des préférences.
+ */
+export function automateMove(position: Position, elo: number, randoms: AutomateRandoms, decorations?: Decorations, lastTo = -1): Move | undefined {
+  const prefer = decorations && decorationPreference(decorations, randoms.cosmetic)
+  const candidates = bookCandidates(position, elo)
+  if (candidates) {
+    const drawn = drawBookMove(candidates, randoms.book)
+    const alternatives = candidates.filter(candidate => candidate !== drawn && candidate.weight >= drawn.weight / 2).map(candidate => candidate.move)
+    const preferred = alternatives.length ? prefer?.(position, drawn.move, alternatives) : undefined
+    return preferred && engine.confirmBookPreference(position, drawn.move, preferred, automateBudget(elo)) ? preferred : drawn.move
+  }
+  return engine.choose(position, automateLevel(elo, randoms.level), {
+    maxNodes: automateBudget(elo), random: randoms.move, prefer, prior: naturalPrior(lastTo),
+  })?.move
+}
+
+/** Temps de réflexion affiché en solo (purement visuel : ne change ni le coup ni la force). */
+export function thinkingDelay(position: Position, random: () => number) {
+  const legal = engine.legal(position).length
+  if (legal <= 1) return 350
+  const complexity = Math.min(1, (legal - 1) / 36)
+  const ordinary = .6 * (random() + random()) / 2 + .4 * complexity
+  return Math.round(450 + (random() < .12 ? random() : ordinary) * 2600)
+}
 
 export type Decorations = { finishes: Set<number>; tiles: Map<number, Color> }
-export type AutomateTurn = { position: Position; elo: number; decorations: Decorations; seed: number }
+export type AutomateTurn = { position: Position; elo: number; decorations: Decorations; seed: number; lastTo?: number }
 
 export function boardDecorations(variants: (Variant | null)[], whiteTiles?: TilePlacement, blackTiles?: TilePlacement): Decorations {
   const finishes = new Set<number>()

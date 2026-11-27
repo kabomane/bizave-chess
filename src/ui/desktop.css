@@ -110,9 +110,8 @@
   .desktop-moves-title { display: block; margin: 0; font: 600 20px/1.15 var(--serif); }
   body.ingame #gameview .moves { max-height: max(180px, calc(100dvh - 245px)); overflow-y: auto; scrollbar-width: thin; }
 
-  .full-screen.wide:has(.clandestine-panel) .full-screen-inner { width: min(100%, 1070px); }
+  .clandestine-page:has(.clandestine-panel[data-board]) { max-width: 1070px; }
   .clandestine-panel[data-board] {
-    max-width: none;
     grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
     grid-template-areas: "board details" "board receipt";
     grid-template-rows: auto 1fr;

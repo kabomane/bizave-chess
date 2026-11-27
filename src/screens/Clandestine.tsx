@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Color, PieceType } from '../chess/engine'
 import engine from '../chess/engine'
 import { TIER_NAMES, type MarketTotals, type PublicClandestineMatch } from '../game/clandestine'
@@ -8,7 +8,6 @@ import { readClandestine, readClandestineFrame } from '../storage/database'
 import { useApp } from '../ui/context'
 import { pieceMotion } from '../ui/Board'
 import { tileLabel, tileSurface } from '../ui/BoardTile'
-import { FullScreen } from '../ui/FullScreen'
 import { formatCoins, Icon, PieceArt, Price, Section } from '../ui/primitives'
 
 const sides = ['w', 'b'] as const
@@ -40,10 +39,8 @@ function useClandestineClock(active: boolean) {
 export function Clandestine() {
   const matches = useLiveQuery(readClandestine, [])
   const ordered = [...matches ?? []].sort((a, b) => phaseOrder[a.phase] - phaseOrder[b.phase] || a.startAt - b.startAt)
-  const [selected, select] = useState<string>()
-  const { clearError } = useApp()
+  const { openClandestine } = useApp()
   const now = useClandestineClock(ordered.some(match => match.phase === 'open' || match.phase === 'locked'))
-  const current = ordered.find(match => match.id === selected)
   if (!ordered.length) return null
   const title = ordered.some(match => match.phase !== 'settled') ? 'Parties clandestines'
     : ordered.length === 1 ? 'Bilan clandestin' : 'Bilans clandestins'
@@ -51,27 +48,44 @@ export function Clandestine() {
   return <section aria-label={title}>
     <Section title={title} />
     <div className="card clandestine-card">
-      {ordered.map(match => <MatchCard key={match.id} match={match} now={now} paused={!!current}
-        open={() => { clearError(); select(match.id) }} />)}
+      {ordered.map(match => <MatchCard key={match.id} match={match} now={now} open={() => openClandestine(match.id)} />)}
     </div>
-    {current && <Meeting key={current.id} match={current} now={now} close={() => select(undefined)} />}
   </section>
 }
 
-function MatchCard({ match, now, paused, open }: { match: PublicClandestineMatch; now: number; paused: boolean; open: () => void }) {
+function MatchCard({ match, now, open }: { match: PublicClandestineMatch; now: number; open: () => void }) {
   const { phase } = match
   const upcoming = phase === 'open' || phase === 'locked'
   return <div className="clandestine-entry">
     <button type="button" className="row clandestine-row" data-phase={phase} onClick={open}>
-      <span className="res clandestine-mark" aria-hidden="true"><PieceArt type="n" size="m" /></span>
+      <span className="res"><span><span className="sr-only">Palier </span>{TIER_NAMES[match.tier]}</span></span>
       <span className="grow">
         <span className="clandestine-label font-medium">{upcoming ? <>Départ dans <b className="num">{countdown(match.startAt - now)}</b></>
           : phase === 'live' ? 'En direct' : 'Voir le bilan'}</span>
-        <span className="s">Palier {TIER_NAMES[match.tier]}</span>
+        <span className="s">Total des mises · <span className="num font-semibold">{formatCoins(match.totals.w + match.totals.b)}</span><span className="sr-only"> jetons</span></span>
       </span>
       <Icon name="chev" className="ico chev" />
     </button>
-    {phase === 'live' && <LiveBoard id={match.id} finished={false} inline paused={paused} />}
+    {phase === 'live' && <LiveBoard id={match.id} finished={false} inline />}
+  </div>
+}
+
+export function ClandestinePage({ id }: { id: string }) {
+  const matches = useLiveQuery(readClandestine, [])
+  const match = matches?.find(item => item.id === id)
+  const now = useClandestineClock(match?.phase === 'open' || match?.phase === 'locked')
+  const heading = useRef<HTMLHeadingElement>(null)
+  const { go } = useApp()
+  const back = () => go('home')
+  useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
+
+  return <div className="clandestine-page">
+    <header className="top clandestine-page-header">
+      <button className="icon-btn" type="button" onClick={back} aria-label="Retour à l’accueil"><Icon name="back" /></button>
+      <h1 className="title" ref={heading} tabIndex={-1}>Partie clandestine</h1>
+    </header>
+    {match ? <Meeting key={id} match={match} now={now} close={back} />
+      : <p className="empty" role="status">{matches ? 'Cette rencontre est terminée.' : 'Chargement de la rencontre…'}</p>}
   </div>
 }
 
@@ -88,51 +102,49 @@ function Meeting({ match, now, close }: { match: PublicClandestineMatch; now: nu
   const showWallet = canBet || (phase !== 'settled' && !!match.player)
   const showBoard = phase === 'live' || (phase === 'settled' && match.result?.outcome !== 'void')
 
-  return <FullScreen title="Partie clandestine" close={close} wide={showBoard}>
-    <div className="clandestine-panel" data-board={showBoard || undefined}>
-      <div className="clandestine-details">
-        <header className="clandestine-match-header">
-          <div>
-            <p className="kicker">Palier {TIER_NAMES[match.tier]}</p>
-            <p className="clandestine-phase">{canBet ? <>Mises ouvertes <span className="timer">{countdown(match.betCloseAt - now)}</span></>
-              : upcoming ? 'Mises closes' : phase === 'live' ? 'En direct' : 'Partie terminée'}</p>
-          </div>
-          {upcoming && <div className="clandestine-start">
-            <span className="kicker">Départ dans</span>
-            <strong>{countdown(match.startAt - now)}</strong>
-          </div>}
-        </header>
-        <BettingPool totals={match.totals} final={!canBet} selected={chosenSide} choose={canBet && !match.player ? setSide : undefined} />
-        {showWallet && <div className="card clandestine-wallet">
-          {match.player && <div className="clandestine-wallet-line" role="status">
-            <span>Ta mise <span className="muted">· {colours[match.player.side]}</span></span>
-            <Price>{formatCoins(match.player.stake)}</Price>
-          </div>}
-          {canBet && <div className="clandestine-wallet-line muted">
-            <span>Solde disponible</span>
-            <Price>{formatCoins(Math.max(0, balance))}</Price>
-          </div>}
-          {canBet && balance > 0 && <form className="clandestine-form" onSubmit={async event => {
-            event.preventDefault()
-            if (!chosenSide || !Number.isSafeInteger(stake) || stake <= 0 || stake > balance || busy) return
-            const request = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
-            if ((await run({ name: 'clandestineBet', id, side: chosenSide, stake, request })).changed) setAmount('')
-          }}>
-            <label className="sr-only" htmlFor="clandestine-stake">{match.player ? 'Jetons à ajouter' : 'Ta mise en jetons'}</label>
-            <input id="clandestine-stake" type="text" inputMode="numeric" pattern="[0-9]+" autoComplete="off" value={amount}
-              placeholder="Jetons" onChange={event => setAmount(event.target.value)} required
-              aria-invalid={stake > balance || undefined} aria-describedby={stake > balance ? 'clandestine-shortfall' : undefined} />
-            <button className="btn ink" type="submit" disabled={busy || !chosenSide || !Number.isSafeInteger(stake) || stake <= 0 || stake > balance}>
-              {match.player ? 'Ajouter' : 'Miser'}
-            </button>
-            {stake > balance && <p className="clandestine-shortfall neg" id="clandestine-shortfall">Solde insuffisant.</p>}
-          </form>}
+  return <div className="clandestine-panel" data-board={showBoard || undefined}>
+    <div className="clandestine-details">
+      <header className="clandestine-match-header">
+        <div>
+          <p className="kicker">Palier {TIER_NAMES[match.tier]}</p>
+          <p className="clandestine-phase">{canBet ? <>Mises ouvertes <span className="timer">{countdown(match.betCloseAt - now)}</span></>
+            : upcoming ? 'Mises closes' : phase === 'live' ? 'En direct' : 'Partie terminée'}</p>
+        </div>
+        {upcoming && <div className="clandestine-start">
+          <span className="kicker">Départ dans</span>
+          <strong>{countdown(match.startAt - now)}</strong>
         </div>}
-      </div>
-      {showBoard && <LiveBoard id={id} finished={phase === 'settled'} />}
-      {phase === 'settled' && <ClandestineResult match={match} close={close} />}
+      </header>
+      <BettingPool totals={match.totals} final={!canBet} selected={chosenSide} choose={canBet && !match.player ? setSide : undefined} />
+      {showWallet && <div className="card clandestine-wallet">
+        {match.player && <div className="clandestine-wallet-line" role="status">
+          <span>Ta mise <span className="muted">· {colours[match.player.side]}</span></span>
+          <Price>{formatCoins(match.player.stake)}</Price>
+        </div>}
+        {canBet && <div className="clandestine-wallet-line muted">
+          <span>Solde disponible</span>
+          <Price>{formatCoins(Math.max(0, balance))}</Price>
+        </div>}
+        {canBet && balance > 0 && <form className="clandestine-form" onSubmit={async event => {
+          event.preventDefault()
+          if (!chosenSide || !Number.isSafeInteger(stake) || stake <= 0 || stake > balance || busy) return
+          const request = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+          if ((await run({ name: 'clandestineBet', id, side: chosenSide, stake, request })).changed) setAmount('')
+        }}>
+          <label className="sr-only" htmlFor="clandestine-stake">{match.player ? 'Jetons à ajouter' : 'Ta mise en jetons'}</label>
+          <input id="clandestine-stake" type="text" inputMode="numeric" pattern="[0-9]+" autoComplete="off" value={amount}
+            placeholder="Jetons" onChange={event => setAmount(event.target.value)} required
+            aria-invalid={stake > balance || undefined} aria-describedby={stake > balance ? 'clandestine-shortfall' : undefined} />
+          <button className="btn ink" type="submit" disabled={busy || !chosenSide || !Number.isSafeInteger(stake) || stake <= 0 || stake > balance}>
+            {match.player ? 'Ajouter' : 'Miser'}
+          </button>
+          {stake > balance && <p className="clandestine-shortfall neg" id="clandestine-shortfall">Solde insuffisant.</p>}
+        </form>}
+      </div>}
     </div>
-  </FullScreen>
+    {showBoard && <LiveBoard id={id} finished={phase === 'settled'} />}
+    {phase === 'settled' && <ClandestineResult match={match} close={close} />}
+  </div>
 }
 
 function BettingPool({ totals, final, selected, choose }: {
@@ -184,8 +196,8 @@ function ClandestineResult({ match, close }: { match: PublicClandestineMatch; cl
 
 type LiveFrame = NonNullable<Awaited<ReturnType<typeof readClandestineFrame>>>
 
-function LiveBoard({ id, finished, inline = false, paused = false }: {
-  id: string; finished: boolean; inline?: boolean; paused?: boolean
+function LiveBoard({ id, finished, inline = false }: {
+  id: string; finished: boolean; inline?: boolean
 }) {
   const { run } = useApp()
   const root = useRef<HTMLDivElement>(null)
@@ -194,7 +206,6 @@ function LiveBoard({ id, finished, inline = false, paused = false }: {
   const [visible, setVisible] = useState(!inline)
   const [display, setDisplay] = useState<{ frame: LiveFrame; animate: boolean }>()
   const [failed, setFailed] = useState(false)
-  const active = visible && !paused
 
   useEffect(() => {
     if (!inline || !root.current) return
@@ -212,7 +223,7 @@ function LiveBoard({ id, finished, inline = false, paused = false }: {
 
   useEffect(() => {
     const cursor = playback.current
-    if (!active) {
+    if (!visible) {
       cursor.continuous = false
       return
     }
@@ -242,7 +253,7 @@ function LiveBoard({ id, finished, inline = false, paused = false }: {
     const timer = finished ? undefined : window.setInterval(tick, 250)
     document.addEventListener('visibilitychange', visibilityChanged)
     return () => { mounted = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', visibilityChanged) }
-  }, [id, finished, active])
+  }, [id, finished, visible])
 
   return <div className={'clandestine-live' + (inline ? ' clandestine-live-inline' : '')} ref={root}>
     {display ? <SpectatorPosition {...display} finished={finished} />

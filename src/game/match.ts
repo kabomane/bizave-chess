@@ -5,6 +5,7 @@ import { applyTileCapture, matchTiles } from './boardTiles'
 import { BACK_RANK, collectionRate, CONFIG, cost, eloAfter, kingPrize, matchBot, plasticPercent, SLOTS, type Result } from './config'
 import { captureValue, equippedKing, newPiece, plasticLoss, reserve } from './economy'
 import type { Game, Lineup, Piece, Preset, Save, Summary } from './model'
+import { completeClockTurn, emptyClocks, engageTimer, settleTimer, startClock, stopClocks, TIMEOUT_REASON, timedOutSide } from './timers'
 
 export function makeLineup(save: Save, preset: Preset): Lineup {
   const valueOrder = preset === 'valuable' ? -1 : 1
@@ -47,8 +48,10 @@ export function beginMatch(save: Save, id: string, now: number, random = Math.ra
   }
   const appearance = rollBotAppearance(b, foe, random)
   const king = equippedKing(save)
+  const clocks = emptyClocks()
+  clocks[me] = engageTimer(save)
   const game: Game = {
-    id, me, special: appearance.special, startedAt: now, bot: matchBot(save.elo), intro: true, boardTheme: save.boardCollection.equipped,
+    id, me, special: appearance.special, startedAt: now, bot: matchBot(save.elo), intro: true, clocks, boardTheme: save.boardCollection.equipped,
     tiles: matchTiles(save.boardTiles, me), botBoardTheme: appearance.theme, botTiles: appearance.tiles,
     pos: { b, turn: 'w', castle: { K: false, Q: false, k: false, q: false }, ep: -1, half: 0, full: 1, kings: { w: 4, b: 116 } },
     ids: Array(128).fill(null), fv: appearance.variants, moves: [], reps: {},
@@ -89,8 +92,17 @@ export function liveCollection(game: Game, pieces: Piece[]) {
   }, 0)
 }
 
-export function playMove(save: Save, game: Game, requested: { from: number; to: number; promo?: Promotion | null }) {
+export function readyMatch(game: Game, now: number) {
+  game.intro = false
+  const end = finished(game)
+  if (!end) startClock(game.clocks, game.pos.turn, now)
+  return end
+}
+
+export function playMove(save: Save, game: Game, requested: { from: number; to: number; promo?: Promotion | null }, now: number) {
+  if (game.intro || timedOut(game, now)) return undefined
   const { pos } = game
+  const side = pos.turn
   const legal = engine.legal(pos)
   const move = legal.find(candidate => candidate.from === requested.from && candidate.to === requested.to &&
     candidate.promo === (requested.promo ?? null))
@@ -140,7 +152,10 @@ export function playMove(save: Save, game: Game, requested: { from: number; to: 
   game.last = { from: move.from, to: move.to, flag: move.flag }
   const key = engine.key(pos)
   game.reps[key] = (game.reps[key] ?? 0) + 1
-  return { notation, capture: !!move.captured, mine }
+  const end = finished(game)
+  completeClockTurn(game.clocks, side, now)
+  if (!end) startClock(game.clocks, pos.turn, now)
+  return { notation, capture: !!move.captured, mine, end }
 }
 
 export function finished(game: Game): [Result, string] | undefined {
@@ -154,7 +169,14 @@ export function finished(game: Game): [Result, string] | undefined {
   if (engine.insufficient(pos)) return ['draw', 'Matériel insuffisant']
 }
 
+export function timedOut(game: Game, now: number): [Result, string] | undefined {
+  if (game.intro) return
+  const side = timedOutSide(game.clocks, game.pos.turn, now)
+  if (side) return [side === game.me ? 'loss' : 'win', TIMEOUT_REASON]
+}
+
 export function settleMatch(save: Save, game: Game, result: Result, why: string, now: number): Summary {
+  stopClocks(game.clocks, now)
   const capGain = captureValue(game)
   const winGain = result === 'win' ? game.bot.reward : 0
   const base = capGain + winGain
@@ -180,7 +202,10 @@ export function settleMatch(save: Save, game: Game, result: Result, why: string,
       king.kingStreak = streak
     }
   }
-  const total = base + collGain - malusLoss - penalty + (kingFinish?.bonus ?? 0) + (tiles ? tiles.bonuses - tiles.penalties : 0)
+  const preTimerTotal = base + collGain - malusLoss - penalty + (kingFinish?.bonus ?? 0) + (tiles ? tiles.bonuses - tiles.penalties : 0)
+  const ownClock = game.clocks[game.me]
+  const timer = ownClock ? settleTimer(save, ownClock, result, preTimerTotal, result === 'loss' && why === TIMEOUT_REASON) : undefined
+  const total = preTimerTotal + (timer?.bonus ?? 0)
   const replace = game.transformedValue + game.lost.reduce((sum, piece) => sum + piece.w, 0)
   const newElo = eloAfter(save.elo, game.bot, result, save.stats.games)
   const gained = game.ids.flatMap(entry => {
@@ -202,10 +227,10 @@ export function settleMatch(save: Save, game: Game, result: Result, why: string,
   stats.promos += gained.length
   const summary: Summary = {
     id: game.id, date: now, result, why, bot: game.bot.name, elo: game.bot.elo,
-    net: total - replace - (tiles?.lostValue ?? 0) - (kingFinish?.lostValue ?? 0),
+    net: total - replace - (tiles?.lostValue ?? 0) - (kingFinish?.lostValue ?? 0) - (timer?.usageCost ?? 0) - (timer?.increment?.usageCost ?? 0),
     eloBefore: save.elo, eloAfter: newElo, dElo: newElo - save.elo, me: game.me, special: game.special,
     moves: game.moves.length, notation: game.moves, capGain, winGain, coll, collGain,
-    plastic: game.plastic, malus: plasticPercent(game.plastic) / 100, malusLoss, penalty, total, replace, tiles, kingFinish,
+    plastic: game.plastic, malus: plasticPercent(game.plastic) / 100, malusLoss, penalty, total, replace, tiles, kingFinish, timer,
     captures: game.captures, lost: game.lost, consumed: game.consumed, gained, reserveNow: reserve(save).length,
   }
   save.elo = newElo

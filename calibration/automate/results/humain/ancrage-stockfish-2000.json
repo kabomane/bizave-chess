@@ -1,0 +1,11 @@
+[
+  {
+    "anchor": "Stockfish UCI_Elo 2000",
+    "elo": 2000,
+    "played": 8,
+    "unfinished": 0,
+    "score": 0.875,
+    "timeouts": 7,
+    "performanceCCRL": 2338
+  }
+]

@@ -1,9 +1,8 @@
 import engine, { type Move } from '../chess/engine'
-import { boardDecorations, calibratedLevel, calibratedNodeBudget, decorationPreference, moveDecorations, removeCapturedTile } from '../chess/automate'
+import { automateMove, boardDecorations, moveDecorations, removeCapturedTile } from '../chess/automate'
 import { captureSquare, moveMarker } from '../chess/moveSquares'
 import { rollBotAppearance } from './botAppearance'
 import type { TilePlacement } from './boardTiles'
-import { botLevel } from './config'
 import { seededRandom } from './economy'
 import { encodeClandestineMove, releasedMoveCount, SPORT_VERSION, type SportJob, type TimedMove, type Timeline } from './clandestine'
 
@@ -18,17 +17,16 @@ function openingAppearance(position: ReturnType<typeof initialPosition>, seed: n
   return { white, black, variants }
 }
 
-export function simulateClandestine(job: SportJob): Timeline {
-  const legacy = job.sportVersion === 1
-  if (!legacy && job.sportVersion !== SPORT_VERSION) throw new Error('Version du moteur clandestin indisponible.')
+export function simulateClandestine(job: SportJob, onProgress?: (moves: TimedMove[]) => void): Timeline {
+  if (job.sportVersion !== SPORT_VERSION) throw new Error('Version du moteur clandestin indisponible.')
   const position = initialPosition()
-  const levels = { w: botLevel(job.elo.w), b: botLevel(job.elo.b) }
-  const random = seededRandom(job.sportSeed)
   const moveRandom = { w: seededRandom(job.sportSeed ^ 0x35b22c), b: seededRandom(job.sportSeed ^ 0x63622f) }
   const levelRandom = { w: seededRandom(job.sportSeed ^ 0x3a8bcd), b: seededRandom(job.sportSeed ^ 0x4709a1) }
   const cosmeticRandom = { w: seededRandom(job.sportSeed ^ 0x5c04e4), b: seededRandom(job.sportSeed ^ 0xa511e9b3) }
+  const bookRandom = { w: seededRandom(job.sportSeed ^ 0x6b0a1f), b: seededRandom(job.sportSeed ^ 0x1d872b) }
+  let lastTo = -1
   const { white, black, variants } = openingAppearance(position, sportAppearanceSeed(job))
-  let decorations = legacy ? undefined : boardDecorations(variants, white.tiles, black.tiles)
+  let decorations = boardDecorations(variants, white.tiles, black.tiles)
   const timing = seededRandom(job.timingSeed)
   const repetitions = new Map<string, number>()
   const moves: TimedMove[] = []
@@ -48,12 +46,9 @@ export function simulateClandestine(job: SportJob): Timeline {
 
     const side = position.turn
     const elo = job.elo[side]
-    const choice = legacy
-      ? engine.choose(position, levels[side], { maxNodes: 2_000 + (elo - 1000) * 10, random })?.move
-      : engine.choose(position, calibratedLevel(elo, levelRandom[side]), {
-        maxNodes: calibratedNodeBudget(elo), random: moveRandom[side],
-        prefer: decorations && decorationPreference(decorations, cosmeticRandom[side]),
-      })?.move
+    const choice = automateMove(position, elo, {
+      level: levelRandom[side], move: moveRandom[side], book: bookRandom[side], cosmetic: cosmeticRandom[side],
+    }, decorations, lastTo)
     const move = choice && legal.find(item => item.from === choice.from && item.to === choice.to && item.promo === choice.promo)
     if (!move) throw new Error('Coup clandestin illégal.')
     const complexity = Math.min(1, (legal.length - 1) / 36)
@@ -61,12 +56,14 @@ export function simulateClandestine(job: SportJob): Timeline {
     const variation = timing() < .15 ? timing() : ordinary
     elapsed += Math.round(500 + variation * 9000)
     moves.push([encodeClandestineMove(move), elapsed])
-    if (decorations) decorations = moveDecorations(decorations, move, side)
+    onProgress?.(moves.slice())
+    decorations = moveDecorations(decorations, move, side)
+    lastTo = move.to
     engine.make(position, move)
   }
 }
 
-export function clandestinePosition(timeline: Timeline | undefined, elapsed: number, appearanceSeed = 0, sportVersion = SPORT_VERSION) {
+export function clandestinePosition(timeline: Pick<Timeline, 'moves'> | undefined, elapsed: number, appearanceSeed = 0) {
   const moves = timeline?.moves ?? []
   const ply = releasedMoveCount(moves, elapsed)
   const position = initialPosition()
@@ -87,7 +84,7 @@ export function clandestinePosition(timeline: Timeline | undefined, elapsed: num
       const captured = captureSquare(move, position.turn)
       variants[captured] = null
       const owner = white.tiles?.[captured] ? 'w' : black.tiles?.[captured] ? 'b' : undefined
-      if (sportVersion === 1 || removeCapturedTile(owner, position.turn)) delete tiles[captured]
+      if (removeCapturedTile(owner, position.turn)) delete tiles[captured]
     }
     moveMarker(variants, move, variants[move.from])
     engine.make(position, move)

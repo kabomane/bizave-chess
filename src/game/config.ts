@@ -1,4 +1,4 @@
-import type { Level, PieceType } from '../chess/engine'
+import type { PieceType } from '../chess/engine'
 
 export type ArmyType = Exclude<PieceType, 'k'>
 export type Result = 'win' | 'loss' | 'draw'
@@ -11,8 +11,8 @@ export const CONFIG = {
   plasticMalusPercent: 2,
   merchantPeriod: 4 * 60 * 60 * 1000,
   merchantOpenMinutes: [180, 220] as const,
-  eloStart: 150,
-  eloFloor: 100,
+  eloStart: 400,
+  eloFloor: 400,
   placement: 10,
   historyLimit: 10,
 }
@@ -107,7 +107,7 @@ export function rollVariant(random: () => number): Collection {
 }
 
 export function matchBot(elo: number) {
-  const level = Math.min(2000, Math.max(200, Math.round(elo / 50) * 50))
+  const level = Math.min(2000, Math.max(400, Math.round(elo / 50) * 50))
   return { name: 'Automate', elo: level, reward: Math.round(5 + level / 40), tier: level < 800 ? 0 : level < 1400 ? 1 : 2 }
 }
 export type Bot = ReturnType<typeof matchBot>
@@ -115,19 +115,7 @@ export type Bot = ReturnType<typeof matchBot>
 export function eloAfter(elo: number, bot: Bot, result: Result, games: number) {
   const expected = 1 / (1 + 10 ** ((bot.elo - elo) / 400))
   const placement = games < CONFIG.placement ? 2 : 1
-  const factor = { win: 24, loss: 30, draw: 16 }[result] * placement
+  const factor = 24 * placement
   const score = { win: 1, loss: 0, draw: .5 }[result]
   return Math.max(CONFIG.eloFloor, elo + Math.round(factor * (score - expected)))
-}
-
-export function botLevel(elo: number): Level {
-  const t = Math.min(1, Math.max(0, (elo - 200) / 1800))
-  return {
-    depth: elo < 400 ? 1 : elo < 700 ? 2 : elo < 1100 ? 3 : elo < 1500 ? 4 : elo < 1800 ? 5 : 6,
-    q: elo < 400 ? 0 : elo < 800 ? 2 : elo < 1300 ? 4 : 8,
-    temp: Math.round(140 * .035 ** t) + 2,
-    rate: Math.round(.32 * (1 - t) ** 1.6 * 1000) / 1000,
-    margin: Math.round(480 - 420 * t),
-    time: Math.round(300 + 1700 * t),
-  }
 }

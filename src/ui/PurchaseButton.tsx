@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Command } from '../storage/database'
 import { useApp } from './context'
 
-export type PurchaseCommand = Command & { name: 'buy' | 'buySet' | 'offer' | 'marketBuy' | 'buyTheme' | 'buyTile' }
+export type PurchaseCommand = Command & { name: 'buy' | 'buySet' | 'offer' | 'marketBuy' | 'buyTheme' | 'buyTile' | 'buyTimer' | 'buyIncrement' }
 const CONFIRMATION_DURATION = 1_000
 
 export function PurchaseButton({ command, className = 'btn ink block', disabled, label, note, onConfirmed, children }: {
@@ -18,7 +18,8 @@ export function PurchaseButton({ command, className = 'btn ink block', disabled,
   const [pending, setPending] = useState(false)
   const [confirmation, setConfirmation] = useState<{ number: number; finish?: () => void }>()
   const purchases = useRef(0)
-  const repeatable = command.name === 'buy' || command.name === 'buySet' || command.name === 'buyTile'
+  const repeatable = command.name === 'buy' || command.name === 'buySet' || command.name === 'buyTile' ||
+    command.name === 'buyTimer' || command.name === 'buyIncrement'
   const locked = busy || disabled || pending || (!!confirmation && !repeatable)
 
   useEffect(() => {

@@ -12,6 +12,7 @@ export function Summary({ receipt, back }: { receipt: Receipt; back: () => void 
   const promotionCost = Math.max(0, receipt.replace - lostValue)
   const tiles = receipt.tiles
   const king = receipt.kingFinish
+  const timer = receipt.timer
 
   return <>
     <div className="result">
@@ -33,6 +34,7 @@ export function Summary({ receipt, back }: { receipt: Receipt; back: () => void 
         {!!tiles?.bonuses && <Entry value={signed(tiles.bonuses)}>Primes des dalles</Entry>}
         {!!tiles?.penalties && <Entry value={signed(-tiles.penalties)}>Malus des dalles</Entry>}
         {receipt.penalty > 0 && <Entry value={signed(-receipt.penalty)}>Pénalité d’abandon</Entry>}
+        {timer && <Entry value={timer.bonus ? signed(timer.bonus) : '—'}>Bonus du chrono <span className="muted">{percent(timer.effectiveBonusPercent)}</span></Entry>}
         <Entry value={signed(receipt.total)}>Jetons versés au solde</Entry>
         <Entry value={lostValue ? signed(-lostValue) : '—'}>Valeur des pièces perdues</Entry>
         {!!king?.lostValue && <Entry value={signed(-king.lostValue)}>Finition du roi perdue</Entry>}

@@ -1,5 +1,7 @@
 # Calibration de l’Automate
 
+Le [profil humain v3](humain/README.md) documente le moteur actuel, son livre et ses mesures. Les protocoles ci-dessous décrivent le moteur précédent et ses résultats de référence.
+
 Ce dossier contient une copie du moteur JavaScript et de la configuration utilisée par le jeu. Les scripts chargent ces copies localement. Ils n’importent aucun module de `src/` et peuvent fonctionner sans lancer l’application.
 
 ## Lecture des résultats

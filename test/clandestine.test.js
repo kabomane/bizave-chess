@@ -6,6 +6,7 @@ const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery
 after(() => vite.close())
 const market = await vite.ssrLoadModule('/src/game/clandestine.ts')
 const sport = await vite.ssrLoadModule('/src/game/clandestineSport.ts')
+const { createClandestineStorage } = await vite.ssrLoadModule('/src/storage/clandestine.ts')
 const economy = await vite.ssrLoadModule('/src/game/economy.ts')
 const config = await vite.ssrLoadModule('/src/game/config.ts')
 const { default: engine } = await vite.ssrLoadModule('/src/chess/engine.js')
@@ -28,6 +29,45 @@ test('les départs restent dans leur journée et respectent les écarts à minui
     next = plan.nextEligibleStartAt
   }
   assert.ok(Math.abs(total / 1000 - 6) < .15)
+})
+
+test('le calendrier ignore les anciens départs à la création et règle les parties déjà enregistrées', async t => {
+  const now = Date.parse('2026-11-27T20:26:00Z')
+  const day = Math.floor(now / market.CLANDESTINE_DAY)
+  const dayPlan = market.planClandestineDay(day, 0, economy.seededRandom(42))
+  const upcoming = dayPlan.starts.filter(start => start > now)
+  assert.ok(upcoming.length > 0 && upcoming.length < dayPlan.starts.length)
+  t.mock.method(crypto, 'getRandomValues', values => values.fill(42))
+
+  for (const resuming of [false, true]) {
+    const savedMatches = new Map()
+    let schedule = resuming ? { lastGeneratedDay: day - 3, nextEligibleStartAt: 0, observedAt: now - 3 * market.CLANDESTINE_DAY } : undefined
+    const matches = {
+      toArray: async () => structuredClone([...savedMatches.values()]),
+      bulkPut: async updates => { for (const match of updates) savedMatches.set(match.id, match) },
+    }
+    const scheduler = { get: async () => schedule, put: async saved => { schedule = saved } }
+    const { advance } = createClandestineStorage(undefined, matches, scheduler, undefined, 'local')
+    const wallet = { coins: 20 }
+
+    if (resuming) {
+      const tracked = market.createClandestineMatch(now - 180_000, 'tracked', Uint32Array.of(11, 22, 33, 44, 55, 66, 77, 88))
+      tracked.botCount = 0
+      tracked.player = { side: 'w', stake: 2, requests: ['initiale'] }
+      tracked.totals.w = 2n
+      market.advanceClandestineMarket(tracked, tracked.betCloseAt)
+      tracked.timeline = { moves: [], elapsed: 1000, outcome: 'w', reason: 'Échec et mat' }
+      savedMatches.set(tracked.id, tracked)
+    }
+
+    await advance(wallet, now, false)
+    assert.deepEqual([...savedMatches.values()].filter(match => match.id !== 'tracked').map(match => match.startAt), upcoming)
+    assert.equal(schedule.lastGeneratedDay, day)
+    if (resuming) {
+      assert.equal(savedMatches.get('tracked').phase, 'settled')
+      assert.equal(wallet.coins, 21)
+    }
+  }
 })
 
 test('la simulation agrégée rattrape les mises une seule fois, puis fige les frais', () => {
@@ -89,7 +129,10 @@ test('le règlement vérifie les frais V2 et le mouvement du portefeuille après
 test('les coups et leurs échéances sont déterministes et la lecture s’arrête à la position courante', () => {
   const job = { id: 'fixture', sportVersion: market.SPORT_VERSION, elo: { w: 1000, b: 1100 }, sportSeed: 701, timingSeed: 133 }
   const timeline = sport.simulateClandestine(job)
-  assert.deepEqual(sport.simulateClandestine(job), timeline)
+  const progress = []
+  assert.deepEqual(sport.simulateClandestine(job, moves => progress.push(moves)), timeline)
+  assert.equal(progress[0].length, 1)
+  for (const partial of progress) assert.deepEqual(partial, timeline.moves.slice(0, partial.length))
   assert.ok(timeline.moves.length > 1)
   let previous = 0
   timeline.moves.forEach(([, elapsed], index) => {

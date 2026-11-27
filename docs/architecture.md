@@ -16,10 +16,18 @@ L’application utilise React, TypeScript et Vite. Firebase Hosting sert les fic
 
 ## Moteur
 
-Le moteur calcule les coups légaux et évalue des variantes par recherche minimax avec élagage alpha-bêta. Les paliers Elo règlent le budget, la profondeur et le tirage de coups. Ils représentent des cibles de difficulté internes. Le profil validé fait évoluer la profondeur progressivement. Une finition ou une dalle peut départager des coups proches, sous réserve d’une seconde vérification tactique.
+Le moteur calcule les coups légaux et évalue des variantes par recherche minimax avec élagage alpha-bêta et table de transposition. Les paliers de 400 à 2000 Elo règlent le budget, la profondeur et la probabilité d’inattention. Ils représentent des cibles de difficulté internes. La cote du joueur commence à 400 et son coefficient Elo vaut 24, doublé durant les dix premières parties. Le livre d’ouvertures Lichess et le profil par niveau sont communs au solo et aux clandestines v3. Une finition ou une dalle peut départager des coups proches, y compris dans le livre, sous réserve d’une seconde vérification tactique. [Résultats de calibration](../calibration/automate/humain/RESULTATS.md)
 
-Les workers effectuent la recherche hors du fil de l’interface. Le worker solo choisit le prochain coup. Celui des clandestines génère une trajectoire déterministe à partir des graines de la rencontre. L’interface dévoile les coups selon leurs échéances.
+## Chronomètre en solo
+
+Le chronomètre et son éventuel incrément s’équipent depuis l’écran de préparation. Chaque objet dispose de 50 utilisations, débitées au lancement d’une partie équipée. Le chrono du joueur démarre à son premier tour après le tirage des couleurs. Chaque coup accepté ajoute l’incrément et arrête son chrono jusqu’à son prochain tour. La sauvegarde conserve l’état du chrono pour reprendre la partie, et le règlement applique le bonus du chrono à une victoire.
+
+## Parties clandestines
+
+Le calendrier tire les créneaux de chaque journée et conserve l’espacement entre les départs. Lors de la génération, seuls les départs futurs sont enregistrés, y compris au premier lancement, après une réinitialisation ou au retour après plusieurs jours. Les rencontres déjà enregistrées continuent jusqu’au résultat, puis les mises sont réglées.
+
+Les workers effectuent la recherche hors du fil de l’interface. Le worker solo choisit le prochain coup. Après la clôture des mises, celui des clandestines simule une trajectoire déterministe à partir des graines de la rencontre et publie les coups déjà calculés. L’interface les dévoile selon leurs échéances. Le règlement intervient à la fin de la trajectoire, ou sous forme d’annulation en cas d’échec du calcul.
 
 ## Sauvegarde
 
-IndexedDB stocke le portefeuille, l’inventaire, la partie active, les bilans et les réglages. Dexie regroupe les opérations liées dans des transactions. Une rencontre clandestine terminée est supprimée en l’absence de mise ou de consultation du direct. Une sauvegarde existante reste accessible sur la même origine et dans le même navigateur.
+IndexedDB stocke le portefeuille, l’inventaire, la partie active, les bilans, le calendrier clandestin et les réglages. Dexie regroupe les opérations liées dans des transactions. Une rencontre clandestine terminée est supprimée en l’absence de mise ou de consultation du direct. La migration vers le schéma 11 relève le plancher Elo à 400 et purge les clandestines antérieures à la v3. Une sauvegarde existante reste accessible sur la même origine et dans le même navigateur.

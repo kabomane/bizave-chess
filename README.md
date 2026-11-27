@@ -1,6 +1,6 @@
 # Bizave Chess
 
-Jeu d’échecs solo contre l’Automate. Compose ton armée, collectionne des finitions, équipe ton échiquier et regarde les parties clandestines simulées. Les jetons et les mises font partie de l’économie du jeu.
+Jeu d’échecs solo contre l’Automate v3, calibré de 400 à 2000 Elo. Compose ton armée, collectionne des finitions et équipe ton échiquier. Tu peux ajouter un chronomètre et un incrément en solo, ou suivre et miser sur les parties clandestines simulées.
 
 [Jouer à Bizave Chess](https://chess-kabomane.web.app/)
 
@@ -29,7 +29,7 @@ La compilation produit le site statique dans `dist/`. Le jeu enregistre la progr
 
 - [Architecture, sauvegarde et moteur](docs/architecture.md)
 - [Déploiement Firebase Hosting](docs/deploiement.md)
-- [Calibration de l’Automate et résultats](calibration/automate/README.md)
-- [Profil calibré et préférences cosmétiques](calibration/automate/candidat/README.md)
+- [Profil de l’Automate v3 et banc de calibration](calibration/automate/humain/README.md)
+- [Résultats contre l’Automate, Stockfish et les parties Lichess](calibration/automate/humain/RESULTATS.md)
 
 Les licences des polices sont dans [public/licenses](public/licenses/). Le corpus d’ouvertures Lichess est accompagné de [sa licence CC0](calibration/automate/data/LICENCE-OUVERTURES.txt).

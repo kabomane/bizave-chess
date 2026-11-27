@@ -3,8 +3,8 @@ import type { Save, Settings } from '../game/model'
 import type { Command, Feedback } from '../storage/database'
 import { Icon, Price, balance } from './primitives'
 
-export type Screen = 'home' | 'play' | 'prep' | 'army' | 'shop' | 'profile' | 'summary'
-export type ShopTab = 'atelier' | 'marchand' | 'revente' | 'marketplace' | 'annonces' | 'echiquiers' | 'dalles'
+export type Screen = 'home' | 'play' | 'prep' | 'army' | 'shop' | 'profile' | 'summary' | 'clandestine'
+export type ShopTab = 'atelier' | 'marchand' | 'revente' | 'marketplace' | 'annonces' | 'echiquiers' | 'dalles' | 'chronometres'
 
 export interface AppContext {
   save: Save
@@ -22,6 +22,7 @@ export interface AppContext {
   run: (command: Command) => Promise<Feedback>
   setSettings: (settings: Partial<Settings>) => void
   showReceipt: (id?: string) => void
+  openClandestine: (id: string) => void
 }
 
 export const AppContext = createContext<AppContext | null>(null)

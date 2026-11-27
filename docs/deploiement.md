@@ -17,4 +17,4 @@ npx firebase-tools@15.37.0 login
 npx firebase-tools@15.37.0 deploy --only hosting --project chess-kabomane
 ```
 
-Après le déploiement, ouvre le site et vérifie que l’accueil charge. L’origine de production reste la même d’une version à l’autre, ce qui permet à la sauvegarde locale d’être relue et migrée par l’application.
+Après le déploiement, ouvre le site et vérifie que l’accueil charge. Utilise un profil de navigateur dédié pour contrôler le premier démarrage et la réinitialisation en soirée. La nouvelle sauvegarde part à 400 Elo et le calendrier ne crée que les rencontres dont le départ est à venir. L’origine de production reste la même d’une version à l’autre, ce qui permet à la sauvegarde locale d’être relue et migrée par l’application.

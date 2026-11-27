@@ -1,11 +1,13 @@
-import type { SportJob, Timeline } from '../game/clandestine'
+import type { SportJob, TimedMove, Timeline } from '../game/clandestine'
 import { simulateClandestine } from '../game/clandestineSport'
 
 export type SportResponse = { timeline: Timeline } | { failed: true }
+export type SportMessage = SportResponse | { progress: TimedMove[] }
 
 self.onmessage = ({ data }: MessageEvent<SportJob>) => {
   try {
-    self.postMessage({ timeline: simulateClandestine(data) } satisfies SportResponse)
+    const timeline = simulateClandestine(data, progress => self.postMessage({ progress } satisfies SportMessage))
+    self.postMessage({ timeline } satisfies SportResponse)
   } catch {
     self.postMessage({ failed: true } satisfies SportResponse)
   }

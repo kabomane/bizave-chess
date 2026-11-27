@@ -1,11 +1,11 @@
 import type Dexie from 'dexie'
 import type { Table } from 'dexie'
 import type { Color } from '../chess/engine'
-import type { SportResponse } from '../chess/clandestine.worker'
+import type { SportMessage, SportResponse } from '../chess/clandestine.worker'
 import {
-  advanceClandestineMarket, CLANDESTINE_DAY, CLANDESTINE_NOTICE, createClandestineMatch,
-  hasClandestineAudience, planClandestineDay, publicClandestineMatch, releasedMoveCount, settleClandestine,
-  type ClandestineMatch, type ClandestineSchedule, type SportJob,
+  advanceClandestineMarket, CLANDESTINE_DAY, CLANDESTINE_NOTICE, createClandestineMatch, SPORT_VERSION,
+  hasClandestineAudience, isObsoleteSport, planClandestineDay, publicClandestineMatch, releasedMoveCount, settleClandestine,
+  type ClandestineMatch, type ClandestineSchedule, type SportJob, type TimedMove,
 } from '../game/clandestine'
 import { clandestinePosition, sportAppearanceSeed } from '../game/clandestineSport'
 import { seededRandom } from '../game/economy'
@@ -18,18 +18,27 @@ export type ClandestineCommand = BetCommand | ViewerCommand
 // With 96 possible pawn moves and 30 captures, the draw policy bounds the gap between zeroing moves.
 const MAX_SPORT_DURATION = (96 + 30 + 1) * 100 * 9500
 
-function runSport(job: SportJob): Promise<SportResponse> {
+function runSport(job: SportJob, onProgress: (moves: TimedMove[]) => void): Promise<SportResponse> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('../chess/clandestine.worker.ts', import.meta.url), { type: 'module' })
-    const timer = setTimeout(() => {
-      worker.terminate()
-      reject(new Error('Le calcul de la rencontre a dépassé le délai technique.'))
-    }, 45_000)
+    let timer: ReturnType<typeof setTimeout>
     const stop = () => { clearTimeout(timer); worker.terminate() }
-    worker.onmessage = ({ data }: MessageEvent<SportResponse>) => { stop(); resolve(data) }
-    worker.onerror = event => { event.preventDefault(); stop(); reject(new Error(event.message)) }
-    worker.onmessageerror = () => { stop(); reject(new Error('Trajectoire clandestine illisible.')) }
-    worker.postMessage(job)
+    const fail = (message: string) => { stop(); reject(new Error(message)) }
+    function watchProgress() {
+      clearTimeout(timer)
+      timer = setTimeout(() => fail('Le calcul clandestin ne progresse plus.'), 45_000)
+    }
+    worker.onmessage = ({ data }: MessageEvent<SportMessage>) => {
+      if ('progress' in data) {
+        watchProgress()
+        onProgress(data.progress)
+      } else if ('failed' in data) fail('Le calcul clandestin a échoué.')
+      else { stop(); resolve(data) }
+    }
+    worker.onerror = event => { event.preventDefault(); fail(event.message) }
+    worker.onmessageerror = () => fail('Trajectoire clandestine illisible.')
+    watchProgress()
+    try { worker.postMessage(job) } catch (error) { stop(); reject(error) }
   })
 }
 
@@ -37,6 +46,7 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
   scheduler: Table<ClandestineSchedule, string>, profiles: Table<Profile, string>, key: string) {
   const tables = [matches, scheduler]
   const preparations = new Map<string, Promise<void>>()
+  const progressListeners = new Map<string, Set<() => void>>()
   let background: Promise<void> | undefined
   let syncing: Promise<void> | undefined
   let lastObserved = 0
@@ -55,7 +65,7 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
     const records = await matches.toArray()
     const changes = new Map<string, ClandestineMatch>()
     const removals: string[] = []
-    const jobs: { job: SportJob; affectsWallet: boolean; started: boolean }[] = []
+    const jobs: { job: SportJob; affectsWallet: boolean; started: boolean; couldBeDone: boolean }[] = []
 
     for (let day = schedule.lastGeneratedDay + 1; day <= horizon; day++) {
       const random = seededRandom(crypto.getRandomValues(new Uint32Array(1))[0])
@@ -63,7 +73,7 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
       schedule.nextEligibleStartAt = plan.nextEligibleStartAt
       schedule.lastGeneratedDay = day
       for (const startAt of plan.starts) {
-        if (startAt + MAX_SPORT_DURATION <= time) continue
+        if (startAt <= time) continue
         const match = newMatch(startAt)
         records.push(match)
         changes.set(match.id, match)
@@ -72,6 +82,10 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
 
     let observing = false
     for (const match of records) {
+      if (match.sportVersion !== SPORT_VERSION) {
+        if (isObsoleteSport(match.sportVersion)) removals.push(match.id)
+        continue
+      }
       if (!hasClandestineAudience(match) && (match.phase === 'settled' || match.startAt + MAX_SPORT_DURATION <= time)) {
         changes.delete(match.id)
         removals.push(match.id)
@@ -88,7 +102,9 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
       const timeline = match.timeline
       if (!timeline && !match.failed) {
         const { id, elo, sportSeed, timingSeed, sportVersion, appearanceSeed } = match
-        jobs.push({ job: { id, elo, sportSeed, timingSeed, sportVersion, appearanceSeed }, affectsWallet: !!match.player, started })
+        const lastKnownMove = match.pendingMoves?.at(-1)?.[1] ?? 0
+        jobs.push({ job: { id, elo, sportSeed, timingSeed, sportVersion, appearanceSeed }, affectsWallet: !!match.player,
+          started, couldBeDone: started && time - match.startAt >= lastKnownMove })
       }
       if (!started || (!match.failed && (!timeline || time < match.startAt + timeline.elapsed))) {
         observing ||= started
@@ -122,20 +138,44 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
     }
     jobs.sort((a, b) => Number(b.affectsWallet) - Number(a.affectsWallet) || Number(b.started) - Number(a.started))
     return { time, job: jobs.find(({ job }) => !preparations.has(job.id))?.job,
-      waiting: beforeWalletOperation ? jobs.find(item => item.affectsWallet && item.started)?.job : undefined }
+      waiting: beforeWalletOperation ? jobs.find(item => item.affectsWallet && item.couldBeDone)?.job : undefined }
   }
 
   function prepare(job: SportJob) {
     const existing = preparations.get(job.id)
     if (existing) return existing
-    const preparation = runSport(job).catch(() => runSport(job)).catch(() => ({ failed: true }) as const)
+    function onProgress(moves: TimedMove[]) {
+      void db.transaction('rw', matches, async () => {
+        const match = await matches.get(job.id)
+        if (!match || !match.frozen || match.timeline || match.failed || match.sportVersion !== job.sportVersion) return false
+        if ((match.pendingMoves?.length ?? 0) >= moves.length) return false
+        await matches.update(job.id, { pendingMoves: moves })
+        return true
+      }).then(changed => {
+        if (changed) progressListeners.get(job.id)?.forEach(resolve => resolve())
+      }).catch(console.error)
+    }
+    const preparation = runSport(job, onProgress).catch(() => runSport(job, onProgress)).catch(() => ({ failed: true }) as const)
       .then(response => db.transaction('rw', matches, async () => {
         const match = await matches.get(job.id)
         if (!match || !match.frozen || match.timeline || match.failed || match.sportVersion !== job.sportVersion) return
-        await matches.update(job.id, response)
+        await matches.update(job.id, { ...response, pendingMoves: undefined })
       })).finally(() => { preparations.delete(job.id) })
     preparations.set(job.id, preparation)
     return preparation
+  }
+
+  async function waitForProgress(job: SportJob) {
+    const listeners = progressListeners.get(job.id) ?? new Set<() => void>()
+    progressListeners.set(job.id, listeners)
+    let resolveUpdate = () => {}
+    const update = new Promise<void>(resolve => { resolveUpdate = resolve })
+    listeners.add(resolveUpdate)
+    try { await Promise.race([prepare(job), update]) }
+    finally {
+      listeners.delete(resolveUpdate)
+      if (!listeners.size) progressListeners.delete(job.id)
+    }
   }
 
   function synchronize() {
@@ -159,6 +199,7 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
   function applyViewer(command: ViewerCommand) {
     return db.transaction('rw', matches, async () => {
       const match = await matches.get(command.id)
+      if (match?.sportVersion !== SPORT_VERSION) return { changed: false }
       if (command.name === 'clandestineAcknowledge') {
         if (match?.phase !== 'settled') return { changed: false }
         await matches.delete(match.id)
@@ -172,7 +213,7 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
 
   async function applyBet(wallet: Pick<Profile, 'coins'>, command: BetCommand, now: number) {
     const match = await matches.get(command.id)
-    if (!match) return { changed: false, message: 'Cette rencontre est terminée.' }
+    if (match?.sportVersion !== SPORT_VERSION) return { changed: false, message: 'Cette rencontre est terminée.' }
     if (match.player?.requests.includes(command.request)) return { changed: false }
     if (match.phase !== 'open' || now < match.revealAt || now >= match.betCloseAt) return { changed: false, message: 'Les mises sont closes.' }
     const { side, stake, request } = command
@@ -197,23 +238,25 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
   async function readFrame(id: string, knownPly: number) {
     const frame = await db.transaction('rw', tables, async () => {
       const match = await matches.get(id)
-      if (!match || (match.phase !== 'live' && match.phase !== 'settled')) return
+      if (match?.sportVersion !== SPORT_VERSION || (match.phase !== 'live' && match.phase !== 'settled')) return
       if (match.phase === 'settled' && !hasClandestineAudience(match)) return
       const clock = await scheduler.get(key)
       const time = logicalTime(clock?.observedAt ?? 0, Date.now())
       const elapsed = time - match.startAt
-      if (!match.timeline && elapsed >= 500) return
-      const ply = releasedMoveCount(match.timeline?.moves ?? [], elapsed)
+      const trajectory = match.timeline ?? (match.pendingMoves && { moves: match.pendingMoves })
+      if (!trajectory && elapsed >= 500) return
+      const moves = trajectory?.moves ?? []
+      const ply = releasedMoveCount(moves, elapsed)
       if (ply === knownPly) return
-      if (clock && match.timeline && ply > releasedMoveCount(match.timeline.moves, clock.observedAt - match.startAt)) {
+      if (clock && ply > releasedMoveCount(moves, clock.observedAt - match.startAt)) {
         await scheduler.update(key, { observedAt: time })
       }
-      return { timeline: match.timeline, elapsed, appearanceSeed: sportAppearanceSeed(match), sportVersion: match.sportVersion }
+      return { trajectory, elapsed, appearanceSeed: sportAppearanceSeed(match) }
     })
-    return frame && clandestinePosition(frame.timeline, frame.elapsed, frame.appearanceSeed, frame.sportVersion)
+    return frame && clandestinePosition(frame.trajectory, frame.elapsed, frame.appearanceSeed)
   }
 
-  return { tables, advance, prepare, synchronize, applyViewer, applyBet, readPublic, readFrame }
+  return { tables, advance, waitForProgress, synchronize, applyViewer, applyBet, readPublic, readFrame }
 }
 
 function newMatch(startAt: number) {

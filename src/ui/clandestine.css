@@ -1,6 +1,5 @@
 .clandestine-card { overflow: hidden; }
 .clandestine-entry + .clandestine-entry { border-top: 1px solid var(--line); }
-.clandestine-mark .pi { width: 23px; height: 23px; }
 .clandestine-row .grow > span { display: block; }
 .clandestine-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .clandestine-row .chev { flex: none; }
@@ -10,7 +9,11 @@
   letter-spacing: -.065em;
 }
 
-.clandestine-panel { width: 100%; max-width: 520px; margin: 0 auto; display: grid; gap: 12px; }
+.clandestine-page { max-width: 520px; margin-inline: auto; }
+.clandestine-page-header { justify-content: flex-start; }
+.clandestine-page-header .title { font-size: clamp(26px, 4vw, 38px); }
+.clandestine-page-header .title:focus { outline: none; }
+.clandestine-panel { display: grid; gap: 12px; }
 .clandestine-details { display: grid; gap: 12px; }
 .clandestine-match-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 0 2px 4px; }
 .clandestine-match-header p { margin: 0; }

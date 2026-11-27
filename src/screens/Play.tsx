@@ -4,18 +4,20 @@ import { BACK_RANK, collectionRate, CONFIG, cost, eloAfter, FILES, isCollection,
 import { equippedKing, inventoryValue, reserve } from '../game/economy'
 import { validLineup } from '../game/match'
 import type { Preset } from '../game/model'
+import { randomId } from '../storage/database'
 import { tileSurface } from '../ui/BoardTile'
 import { Header, useApp } from '../ui/context'
 import { FullScreen } from '../ui/FullScreen'
 import { KingPicker } from '../ui/KingPicker'
 import { malusText, percent, PieceArt, Price, signed } from '../ui/primitives'
 import { TileEditor } from './TileEditor'
+import { TimerEquipment } from './TimerShop'
 
 export function Play() {
   const { save, go, showReceipt } = useApp()
   const bot = matchBot(save.elo)
   const ratings = (['win', 'draw', 'loss', 'loss'] as const).map(result => eloAfter(save.elo, bot, result, save.stats.games) - save.elo)
-  const position = (elo: number) => (Math.max(100, Math.min(2000, elo)) - 100) / 19 + '%'
+  const position = (elo: number) => (Math.max(400, Math.min(2000, elo)) - 400) / 16 + '%'
   const placing = CONFIG.placement - save.stats.games
   return <>
     <Header><h1 className="title">Jouer</h1></Header>
@@ -29,7 +31,7 @@ export function Play() {
             <div className="text-right"><div className="kicker">{bot.name}</div><b className="num">{bot.elo}</b></div>
           </div>
           <div className="track"><i className="me" style={{ left: position(save.elo) }} /><i className="bt" style={{ left: position(bot.elo) }} /></div>
-          <div className="ticks num">{[200, 1000, 2000].map(tick => <span key={tick} style={{ left: position(tick) }}>{tick}</span>)}</div>
+          <div className="ticks num">{[CONFIG.eloFloor, 1200, 2000].map(tick => <span key={tick} style={{ left: position(tick) }}>{tick}</span>)}</div>
         </div>
       </div>
       <div>
@@ -56,6 +58,7 @@ const presets: [Preset, string, string][] = [
 
 export function Prep() {
   const { save, busy, run, go, clearError } = useApp()
+  const [matchId] = useState(randomId)
   const [selected, select] = useState<string | null>(null)
   const [editingTiles, editTiles] = useState(false)
   const [editingKing, editKing] = useState(false)
@@ -105,6 +108,7 @@ export function Prep() {
         <button type="button" className="btn line block prep-tiles" onClick={() => { clearError(); editTiles(true) }}>
           Placer les dalles <span className="num muted">{Object.keys(save.boardTiles.equipped).length} / 32</span>
         </button>
+        <TimerEquipment />
         <div className="prep-sum">
           <div><div className="kicker">Engagées</div><b className="num">{deployed.length}<small> / 15</small></b></div>
           <div><div className="kicker">Valeur exposée</div><b className={deployed.length || king ? 'num risk' : 'num'}>{inventoryValue(deployed) + (king ? cost('k', king.variant) : 0)}</b></div>
@@ -128,7 +132,7 @@ export function Prep() {
         {plastic > 0 && <div className="engaged-rare"><PieceArt type="p" variant="plastique" /><span>{plastic} {plastic === 1 ? 'pièce' : 'pièces'} en plastique · gains <b className="neg">{malusText(plasticPercent(plastic))}</b></span></div>}
         <p className="hint">Ta couleur est tirée au sort au lancement. Toute pièce capturée est perdue définitivement.</p>
         <div className="prep-dock-space h-24" />
-        <div className="dock"><div className="in"><button className="btn ink block" disabled={busy} onClick={() => void run({ name: 'start' })}>Commencer la partie</button></div></div>
+        <div className="dock"><div className="in"><button className="btn ink block" disabled={busy} onClick={() => void run({ name: 'start', id: matchId })}>Commencer la partie</button></div></div>
       </div>
     </div>
     {slot && slot[1] !== 'k' && <SlotView square={slot[0]} type={slot[1]} close={() => select(null)} shop={() => go('shop', 'atelier')} />}

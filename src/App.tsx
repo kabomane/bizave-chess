@@ -5,6 +5,7 @@ import { merchant } from './game/economy'
 import { marketHasUpdates } from './game/marketplace'
 import type { Game, Settings } from './game/model'
 import { Army } from './screens/Army'
+import { ClandestinePage } from './screens/Clandestine'
 import { GameView, Intro } from './screens/GameView'
 import { Home } from './screens/Home'
 import { Play, Prep } from './screens/Play'
@@ -12,7 +13,7 @@ import { Profile } from './screens/Profile'
 import { Shop } from './screens/Shop'
 import { Summary } from './screens/Summary'
 import { changeSettings, commit, initialize, markMerchantSeen, readReceipt, readSave, readSettings,
-  synchronizeClandestine, type Command, type Feedback } from './storage/database'
+  synchronizeClandestine, unlimitedTokens, type Command, type Feedback } from './storage/database'
 import { AppContext, type Screen, type ShopTab } from './ui/context'
 import { playSound } from './ui/feedback'
 import { inventoryLabels } from './ui/inventoryLabels'
@@ -27,6 +28,7 @@ export function App() {
   const [shop, setShop] = useState<ShopTab>('atelier')
   const [returnScreen, setReturnScreen] = useState<Screen>('home')
   const [receiptId, setReceiptId] = useState<string>()
+  const [clandestineId, setClandestineId] = useState<string>()
   const [finalPosition, setFinalPosition] = useState<Game>()
   const [now, setNow] = useState(Date.now)
   const [error, setError] = useState('')
@@ -45,7 +47,14 @@ export function App() {
 
   useEffect(() => {
     let mounted = true
-    void initialize().then(() => { if (mounted) setReady(true) }, () => { if (mounted) setInitialError(true) })
+    void initialize().then(receipt => {
+      if (!mounted) return
+      if (receipt) {
+        setReceiptId(receipt.id)
+        setScreen('summary')
+      }
+      setReady(true)
+    }, () => { if (mounted) setInitialError(true) })
     function tick() { setNow(Date.now()) }
     const timer = window.setInterval(tick, 1000 * 15)
     document.addEventListener('visibilitychange', tick)
@@ -83,7 +92,7 @@ export function App() {
   const view = game ? game.intro ? 'intro' : 'game' : screen
   useEffect(() => {
     document.body.classList.toggle('ingame', view === 'intro' || view === 'game')
-    document.body.classList.toggle('full', ['intro', 'game', 'prep', 'summary'].includes(view))
+    document.body.classList.toggle('full', ['intro', 'game', 'prep', 'summary', 'clandestine'].includes(view))
     document.body.classList.toggle('shop-view', view === 'shop')
     window.scrollTo(0, 0)
   }, [view])
@@ -128,7 +137,8 @@ export function App() {
   }, [])
 
   const run = useCallback(async (command: Command): Promise<Feedback> => {
-    const automatic = command.name === 'syncMarket' || command.name === 'clandestineWatch' || (command.name === 'move' && command.by === 'bot')
+    const automatic = command.name === 'syncMarket' || command.name === 'clandestineWatch' || command.name === 'timeout' ||
+      (command.name === 'move' && command.by === 'bot')
     if (!automatic && pending.current) return { changed: false }
     if (!automatic) {
       pending.current = true
@@ -187,7 +197,8 @@ export function App() {
   </main>
 
   const context = {
-    save, settings, coinBalance: save.coins, now, busy, error, clearError, screen, shop, go, run, showReceipt,
+    save, settings, coinBalance: unlimitedTokens ? Infinity : save.coins, now, busy, error, clearError, screen, shop, go, run, showReceipt,
+    openClandestine: (id: string) => { setClandestineId(id); go('clandestine') },
     pieceLabels, merchantHasNews: unreadVisit !== undefined && !merchantOpen,
     setSettings: (change: Partial<Settings>) => {
       setError('')
@@ -206,11 +217,12 @@ export function App() {
         {screen === 'army' && <Army />}
         {screen === 'shop' && <Shop />}
         {screen === 'profile' && <Profile />}
+        {screen === 'clandestine' && clandestineId && <ClandestinePage id={clandestineId} />}
         {screen === 'summary' && (receipt ? <Summary receipt={receipt} back={() => go(returnScreen)} /> :
           <button className="btn line" onClick={() => go('play')}>Retour</button>)}
       </>}
     </main>
-    {!game && screen !== 'prep' && screen !== 'summary' && <nav aria-label="Navigation principale"><div className="in">
+    {!game && screen !== 'prep' && screen !== 'summary' && screen !== 'clandestine' && <nav aria-label="Navigation principale"><div className="in">
       {navigation.map(([key, label]) => <button key={key} className={key === screen ? 'on' : ''} aria-current={key === screen ? 'page' : undefined} onClick={() => go(key)}>
         <Icon name={key} /><span>{label}</span>{key === 'shop' && context.merchantHasNews && <i className="badge" />}
       </button>)}

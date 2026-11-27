@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import engine, { type Move, type PieceType } from '../chess/engine'
-import { boardDecorations, type AutomateTurn } from '../chess/automate'
+import { boardDecorations, thinkingDelay, type AutomateTurn } from '../chess/automate'
 import { BOARD_THEMES } from '../game/boardThemes'
-import { botLevel, cost, eloAfter, NAMES, plasticPercent } from '../game/config'
-import { captureValue, plasticLoss } from '../game/economy'
+import { cost, eloAfter, NAMES, plasticPercent } from '../game/config'
+import { captureValue, plasticLoss, seededRandom } from '../game/economy'
 import { liveCollection } from '../game/match'
 import type { Game } from '../game/model'
+import { clockDeadline, timeLeft, type MatchTimer } from '../game/timers'
 import { Board, squareVariant } from '../ui/Board'
 import { useApp } from '../ui/context'
 import { FullScreen } from '../ui/FullScreen'
@@ -65,7 +66,7 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
   const tilePenalties = game.tiles?.penalties ?? 0
   const ply = game.moves.length
   const check = engine.inCheck(game.pos)
-  const botLevelInfo = useMemo(() => botLevel(game.bot.elo), [game.bot.elo])
+  const timer = game.clocks[game.me]
 
   useEffect(() => {
     if (myTurn || ended) return
@@ -74,7 +75,10 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
     let timeout: number | undefined
     let delay: number | undefined
     const start = performance.now()
-    const fallback = () => engine.legal(structuredClone(game.pos))[0]
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0]
+    const thinking = thinkingDelay(structuredClone(game.pos), seededRandom(seed ^ 0x2c1b3c6d))
+    const fallback = () => engine.choose(structuredClone(game.pos), { depth: 1, q: 4, temp: 30, rate: 0, margin: 0, time: 0 },
+      { maxNodes: 5000, random: seededRandom(seed ^ 0x35b22c) })?.move
     function complete(move?: Move | null) {
       if (done) return
       done = true
@@ -84,7 +88,7 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
       if (!selected) return
       delay = window.setTimeout(() => {
         void run({ name: 'move', id: game.id, ply, by: 'bot', move: selected })
-      }, Math.max(0, 320 - (performance.now() - start)))
+      }, Math.max(0, thinking - (performance.now() - start)))
     }
     try {
       worker = new Worker(new URL('../chess/bot.worker.ts', import.meta.url), { type: 'module' })
@@ -94,9 +98,8 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
       const variants = game.pos.b.map((piece, square) => piece ? squareVariant(game, byId, square) : null)
       const decorations = game.me === 'w' ? boardDecorations(variants, game.tiles?.board, game.botTiles)
         : boardDecorations(variants, game.botTiles, game.tiles?.board)
-      worker.postMessage({ position: game.pos, elo: game.bot.elo, decorations,
-        seed: crypto.getRandomValues(new Uint32Array(1))[0] } satisfies AutomateTurn)
-      timeout = window.setTimeout(() => complete(), botLevelInfo.time + 1800)
+      worker.postMessage({ position: game.pos, elo: game.bot.elo, decorations, seed, lastTo: game.last?.to ?? -1 } satisfies AutomateTurn)
+      timeout = window.setTimeout(() => complete(), 15_000)
     } catch {
       complete()
     }
@@ -106,7 +109,7 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
       window.clearTimeout(timeout)
       window.clearTimeout(delay)
     }
-  }, [game, myTurn, ply, run, botLevelInfo.time, ended, save.pieces])
+  }, [game, myTurn, ply, run, ended, save.pieces])
 
   useEffect(() => {
     const list = moves.current
@@ -153,6 +156,7 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
       <div className="pbar">
         <div className="who"><div className={'you' + (game.me === 'b' ? ' dark' : '')}>V</div><div className="min-w-0">
           <div className="nm">Vous<i className={'turn' + (myTurn && !ended ? ' on' : '')} />{check && myTurn && <span className="check-flag">échec</span>}</div>
+          {timer && <PlayerClock timer={timer} id={game.id} ply={ply} />}
           <div className="sub" id="engaged">
             {coll > 0 ? <>bonus <b>{percent(coll)}</b></> : game.coll > 0 && 'bonus perdu'}
             {(coll > 0 || game.coll > 0) && game.plastic > 0 && ' · '}
@@ -201,6 +205,47 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
       </div>
     </FullScreen>}
   </div>
+}
+
+function PlayerClock({ timer, id, ply }: { timer: MatchTimer; id: string; ply: number }) {
+  const { run } = useApp()
+  const [now, setNow] = useState(Date.now)
+  const deadline = clockDeadline(timer)
+
+  useEffect(() => {
+    if (deadline === null) return
+    let wake: number | undefined
+    let checking = false
+    function tick() {
+      window.clearTimeout(wake)
+      if (deadline === null) return
+      const time = Date.now()
+      setNow(time)
+      const remaining = deadline - time
+      if (remaining <= 0 && !checking) {
+        checking = true
+        void run({ name: 'timeout', id, ply }).finally(() => { checking = false })
+      }
+      wake = window.setTimeout(tick, remaining > 0 ? (remaining % 1000 || 1000) : 1000)
+    }
+    tick()
+    document.addEventListener('visibilitychange', tick)
+    window.addEventListener('pageshow', tick)
+    window.addEventListener('focus', tick)
+    return () => {
+      window.clearTimeout(wake)
+      document.removeEventListener('visibilitychange', tick)
+      window.removeEventListener('pageshow', tick)
+      window.removeEventListener('focus', tick)
+    }
+  }, [deadline, id, ply, run])
+
+  const seconds = Math.ceil(timeLeft(timer, now) / 1000)
+  const display = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  return <span className={'player-clock num' + (deadline !== null && seconds <= 10 ? ' neg' : '')}
+    role="timer" aria-label="Temps restant" data-running={deadline !== null || undefined}>
+    <Icon name="clock" />{display}
+  </span>
 }
 
 export function MoveList({ notation }: { notation: string[] }) {

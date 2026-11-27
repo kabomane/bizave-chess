@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import engine from '../src/chess/engine.js'
-import { botLevel } from '../src/game/config.ts'
 
 const initial = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 const kiwipete = 'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1'
@@ -31,22 +30,4 @@ test('propose les quatre promotions et limite le roque aux tours effectivement e
   const incomplete = engine.fromFEN('4k3/8/8/8/8/8/8/4K2R w KQ - 0 1')
   const castling = engine.legal(incomplete).filter(move => move.flag === 'k' || move.flag === 'q')
   assert.deepEqual(castling.map(move => engine.sqName(move.to)), ['g1'])
-})
-
-test('200 et 2000 Elo produisent des recherches et une variété de coups différentes', context => {
-  let sample = 0
-  context.mock.method(Math, 'random', () => (sample++ * .61803398875) % 1)
-  const position = engine.fromFEN(kiwipete)
-  const low = botLevel(200)
-  const high = botLevel(2000)
-  const legal = engine.legal(position)
-  const beginners = Array.from({ length: 12 }, () => engine.choose(position, low))
-  const expert = engine.choose(position, high)
-
-  assert.ok(beginners.every(result => result.depth === 1))
-  assert.ok(new Set(beginners.map(result => engine.san(position, result.move, legal))).size > 2)
-  assert.ok(expert.depth >= 2)
-  assert.ok(legal.some(move => move.from === expert.move.from && move.to === expert.move.to))
-  assert.ok(low.rate > 0)
-  assert.equal(high.rate, 0)
 })
