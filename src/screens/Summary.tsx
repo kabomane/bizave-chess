@@ -1,6 +1,7 @@
+import { VARIANTS } from '../game/config'
 import type { Summary as Receipt } from '../game/model'
 import { useApp } from '../ui/context'
-import { malusText, percent, PieceStack, signed } from '../ui/primitives'
+import { malusText, percent, PieceArt, PieceStack, signed } from '../ui/primitives'
 import { MoveList } from './GameView'
 
 export function Summary({ receipt, back }: { receipt: Receipt; back: () => void }) {
@@ -12,6 +13,7 @@ export function Summary({ receipt, back }: { receipt: Receipt; back: () => void 
   const promotionCost = Math.max(0, receipt.replace - lostValue)
   const tiles = receipt.tiles
   const king = receipt.kingFinish
+  const wonKingFinish = receipt.wonKingFinish
   const timer = receipt.timer
 
   return <>
@@ -53,6 +55,10 @@ export function Summary({ receipt, back }: { receipt: Receipt; back: () => void 
           </div>
           {receipt.gained.length > 0 && <div className="block3"><div className="k2"><span>Gagnées par promotion</span><span className="num">{receipt.gained.length}</span></div>
             <div className="pcs"><PieceStack pieces={receipt.gained} color={receipt.me} /></div>
+          </div>}
+          {wonKingFinish && <div className="block3">
+            <div className="k2"><span>Finition du roi récupérée</span></div>
+            <div className="pcs items-center"><PieceArt type="k" variant={wonKingFinish} color={receipt.me} /> {VARIANTS[wonKingFinish].name}</div>
           </div>}
           <div className="block3"><div className="k2"><span>Pièces en réserve</span><span className="num summary-value">{receipt.reserveNow}</span></div></div>
         </div>

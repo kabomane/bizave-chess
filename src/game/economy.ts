@@ -21,18 +21,6 @@ export function newPiece(save: Save, type: PieceType, origin: Piece['origin'], v
   return piece
 }
 
-const dayKey = (date: Date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].join('-')
-
-export function bonuses(profile: Profile, now: number) {
-  const date = new Date(now)
-  const today = dayKey(date)
-  date.setDate(date.getDate() - ((date.getDay() + 6) % 7))
-  const monday = dayKey(date)
-  const daily = today !== profile.lastDaily
-  const weekly = monday !== profile.lastWeekly
-  return { today, monday, daily, weekly, amount: (daily ? CONFIG.daily : 0) + (weekly ? CONFIG.weekly : 0) }
-}
-
 export function seededRandom(seed: number) {
   return () => {
     seed = (seed + 0x6D2B79F5) >>> 0

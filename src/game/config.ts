@@ -5,8 +5,6 @@ export type Result = 'win' | 'loss' | 'draw'
 
 export const CONFIG = {
   coins: 30,
-  daily: 5,
-  weekly: 20,
   sellRate: .5,
   plasticMalusPercent: 2,
   merchantPeriod: 4 * 60 * 60 * 1000,

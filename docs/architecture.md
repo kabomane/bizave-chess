@@ -22,6 +22,20 @@ Le moteur calcule les coups légaux et évalue des variantes par recherche minim
 
 Le chronomètre et son éventuel incrément s’équipent depuis l’écran de préparation. Chaque objet dispose de 50 utilisations, débitées au lancement d’une partie équipée. Le chrono du joueur démarre à son premier tour après le tirage des couleurs. Chaque coup accepté ajoute l’incrément et arrête son chrono jusqu’à son prochain tour. La sauvegarde conserve l’état du chrono pour reprendre la partie, et le règlement applique le bonus du chrono à une victoire.
 
+## Bonus journalier et finitions de roi
+
+La première ouverture du jeu à une nouvelle date locale fait avancer la série, même si le bonus précédent est resté disponible. Après une journée manquée, la prochaine ouverture démarre au jour 1. Le tirage choisit d’abord une tranche, puis un montant entier équiprobable dans cette tranche. Le montant et la réclamation sont conservés dans la sauvegarde. Le bloc de l’accueil disparaît après la réclamation et le bonus expire à la fin de la journée.
+
+| Série | 100–199 | 200–299 | 300–499 | 500–899 | 900–1 000 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Jour 1 | 67 % | 22 % | 7 % | 3 % | 1 % |
+| Jour 2 | 59 % | 24 % | 10 % | 4 % | 3 % |
+| Jour 3 | 49 % | 26 % | 13 % | 6 % | 6 % |
+| Jour 4 | 41 % | 26 % | 15 % | 8 % | 10 % |
+| Jour 5 et suivants | 33 % | 25 % | 16 % | 11 % | 15 % |
+
+Une victoire en solo contre un roi décoré ajoute sa finition à la réserve et l’inscrit au bilan. Tu peux ensuite l’équiper depuis l’Armée. Le marchand et la marketplace proposent aussi des finitions de roi.
+
 ## Parties clandestines
 
 Le calendrier tire les créneaux de chaque journée et conserve l’espacement entre les départs. Lors de la génération, seuls les départs futurs sont enregistrés, y compris au premier lancement, après une réinitialisation ou au retour après plusieurs jours. Les rencontres déjà enregistrées continuent jusqu’au résultat, puis les mises sont réglées.

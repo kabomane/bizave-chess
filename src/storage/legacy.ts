@@ -93,7 +93,7 @@ export function migrateSave(fresh: Save): Save {
     }
   }
   const summary = old.lastSummary
-  const { coins, lineup, lastDaily, lastWeekly, stats, elo, eloPeak, seed, merchantBought } = old
+  const { coins, lineup, lastDaily, stats, elo, eloPeak, seed, merchantBought } = old
   const rating = Math.max(CONFIG.eloFloor, elo ?? fresh.elo)
   const history = (old.history ?? []).slice(0, CONFIG.historyLimit)
   const lastSummary: Summary | null = summary && {
@@ -101,7 +101,7 @@ export function migrateSave(fresh: Save): Save {
     lost: [...(summary.lost ?? []), ...(summary.lostPromo ?? [])], captures: summary.captures.map(normalizeMarker),
   }
   return {
-    ...fresh, coins, lineup, lastDaily, lastWeekly, stats: { ...fresh.stats, ...stats },
+    ...fresh, coins, lineup, lastDaily, stats: { ...fresh.stats, ...stats },
     history, elo: rating, eloPeak: Math.max(rating, eloPeak ?? fresh.eloPeak),
     seed: seed ?? fresh.seed, merchantBought: merchantBought ?? fresh.merchantBought, game,
     nextId: Math.max(fresh.nextId, old.nextId || 1, ...pieces.map(piece => piece.id + 1)),

@@ -10,7 +10,7 @@ export interface Piece {
   type: PieceType
   variant: Variant
   status: 'reserve' | 'engaged' | 'listed'
-  origin: 'départ' | 'achat' | 'marchand' | 'promotion' | 'marketplace'
+  origin: 'départ' | 'achat' | 'marchand' | 'promotion' | 'marketplace' | 'victoire'
   at: number
   kingStreak?: number
 }
@@ -91,6 +91,7 @@ export interface Summary extends History {
   replace: number
   tiles?: TileResult
   kingFinish?: { variant: KingVariant; streak: number; bonus: number; lostValue: number }
+  wonKingFinish?: KingVariant
   timer?: TimerReceipt
   captures: Marker[]
   lost: Loss[]
@@ -99,13 +100,20 @@ export interface Summary extends History {
   reserveNow: number
 }
 
+export interface DailyReward {
+  day: number
+  streak: number
+  amount: number
+  claimed: boolean
+}
+
 export interface Profile {
   coins: number
   nextId: number
   lineup: Lineup | null
   kingFinishId?: number
-  lastDaily: string | null
-  lastWeekly: string | null
+  lastDaily?: string | null
+  dailyReward?: DailyReward
   stats: Stats
   history: History[]
   lastSummary: Summary | null

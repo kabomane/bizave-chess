@@ -77,7 +77,7 @@ function Workshop() {
             </div>
           })}
           <div className="row workshop-set">
-            <span className="pi m workshop-set-icon"><Icon name="army" /></span>
+            <span className="pi m workshop-set-icon"><Icon name="kingOutline" /></span>
             <div className="grow"><div className="t">Set complet</div><div className="s">15 pièces</div></div>
             <PurchaseButton className="pricebtn num" command={{ name: 'buySet', variant }} disabled={coinBalance < fullPrice}
               label={`Acheter le set complet ${VARIANTS[variant].material} · ${fullPrice} jetons`}>

@@ -13,7 +13,7 @@ import { Profile } from './screens/Profile'
 import { Shop } from './screens/Shop'
 import { Summary } from './screens/Summary'
 import { changeSettings, commit, initialize, markMerchantSeen, readReceipt, readSave, readSettings,
-  synchronizeClandestine, unlimitedTokens, type Command, type Feedback } from './storage/database'
+  synchronizeClandestine, synchronizeDailyReward, unlimitedTokens, type Command, type Feedback } from './storage/database'
 import { AppContext, type Screen, type ShopTab } from './ui/context'
 import { playSound } from './ui/feedback'
 import { inventoryLabels } from './ui/inventoryLabels'
@@ -55,7 +55,11 @@ export function App() {
       }
       setReady(true)
     }, () => { if (mounted) setInitialError(true) })
-    function tick() { setNow(Date.now()) }
+    function tick() {
+      const time = Date.now()
+      setNow(time)
+      if (document.visibilityState === 'visible') void synchronizeDailyReward(time).catch(error => console.error(error))
+    }
     const timer = window.setInterval(tick, 1000 * 15)
     document.addEventListener('visibilitychange', tick)
     return () => {

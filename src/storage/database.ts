@@ -4,7 +4,8 @@ import { BOARD_THEMES, startingBoardCollection, type BoardTheme } from '../game/
 import { emptyTileCollection, equipTile, TILE_CATALOG, type TileId } from '../game/boardTiles'
 import { isObsoleteSport, type ClandestineMatch, type ClandestineSchedule } from '../game/clandestine'
 import { CONFIG, cost, LIMIT, MIN_KING_PRICE, resale, setPrice, SLOTS, TYPES, type ArmyType, type StandardVariant } from '../game/config'
-import { bonuses, kingFinishes, merchant, newPiece } from '../game/economy'
+import { dailyRewardDay, dailyRewardForLogin } from '../game/dailyReward'
+import { kingFinishes, merchant, newPiece } from '../game/economy'
 import { availableNpcOffer, freshMarket, makeListing, marketHasUpdates, offerExpiresAt, progressListing, validAskingPrice } from '../game/marketplace'
 import { beginMatch, finished, makeLineup, playMove, readyMatch, settleMatch, timedOut, validLineup } from '../game/match'
 import type { Game, History, Piece, Preset, Profile, Save, Settings, Summary } from '../game/model'
@@ -24,7 +25,7 @@ type LedgerEntry = {
 type MoveRequest = Pick<Move, 'from' | 'to' | 'promo'>
 type GameAction = { id: string; ply: number }
 export type Command =
-  | { name: 'claim' }
+  | { name: 'claim'; day: number }
   | { name: 'resetSave' }
   | { name: 'buy'; type: ArmyType; variant: StandardVariant }
   | { name: 'buySet'; variant: StandardVariant }
@@ -196,7 +197,7 @@ const defaults: Settings = { theme: 'system', sound: true }
 
 function freshSave(now: number): Save {
   const save: Save = {
-    coins: CONFIG.coins, nextId: 1, pieces: [], lineup: null, lastDaily: null, lastWeekly: null,
+    coins: CONFIG.coins, nextId: 1, pieces: [], lineup: null,
     stats: { games: 0, wins: 0, losses: 0, draws: 0, earned: 0, spent: 0, sold: 0, captures: 0, lost: 0, promos: 0 },
     history: [], game: null, lastSummary: null, elo: CONFIG.eloStart, eloPeak: CONFIG.eloStart,
     seed: crypto.getRandomValues(new Uint32Array(1))[0], merchantBought: { visit: null, idx: [] },
@@ -227,12 +228,26 @@ async function writeSave(save: Save, previous: Map<number, Piece>) {
   else await db.active.delete(KEY)
 }
 
+async function registerDailyReward(profile: Profile, now: number) {
+  const dailyReward = dailyRewardForLogin(profile, now)
+  if (dailyReward !== profile.dailyReward) await db.profile.update(KEY, { dailyReward })
+}
+
+export function synchronizeDailyReward(now: number) {
+  return db.transaction('rw', db.profile, async () => {
+    const profile = await db.profile.get(KEY)
+    if (profile) await registerDailyReward(profile, now)
+  })
+}
+
 export function initialize() {
   return db.transaction('rw', [db.profile, db.inventory, db.active, db.settings, db.receipts, db.ledger], async () => {
     const now = Date.now()
     let resumedReceipt: Summary | undefined
-    if (!await db.profile.get(KEY)) {
+    const profile = await db.profile.get(KEY)
+    if (!profile) {
       const save = migrateSave(freshSave(now))
+      save.dailyReward = dailyRewardForLogin(save, now)
       if (save.lastSummary) await db.receipts.add(save.lastSummary)
       if (save.game && !save.game.intro) {
         const end = finished(save.game)
@@ -240,6 +255,7 @@ export function initialize() {
       }
       await writeSave(save, new Map())
     } else {
+      await registerDailyReward(profile, now)
       const active = await db.active.get(KEY)
       if (active) {
         active.clocks = normalizeClocks(active.clocks)
@@ -262,7 +278,10 @@ export function initialize() {
 async function resetSave(): Promise<Feedback> {
   await db.transaction('rw', saveTables, async () => {
     await Promise.all(saveTables.map(table => table.clear()))
-    await writeSave(freshSave(Date.now()), new Map())
+    const now = Date.now()
+    const save = freshSave(now)
+    save.dailyReward = dailyRewardForLogin(save, now)
+    await writeSave(save, new Map())
   })
   discardLegacySave()
   return { changed: true }
@@ -502,10 +521,10 @@ async function applyCommand(save: Save, command: Command, now: number): Promise<
       return { changed: true, audio: 'tap' }
     }
     case 'claim': {
-      const bonus = bonuses(save, now)
-      if (!bonus.amount) return unchanged
-      save.lastDaily = bonus.today
-      save.lastWeekly = bonus.monday
+      if (command.day !== dailyRewardDay(now)) return unchanged
+      const bonus = dailyRewardForLogin(save, now)
+      if (bonus.day !== command.day || bonus.claimed) return unchanged
+      save.dailyReward = { ...bonus, claimed: true }
       save.coins += bonus.amount
       save.stats.earned += bonus.amount
       await log('claim', bonus.amount)

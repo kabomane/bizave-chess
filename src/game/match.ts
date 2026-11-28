@@ -2,7 +2,7 @@ import engine, { type Position, type Promotion } from '../chess/engine'
 import { captureSquare, moveMarker } from '../chess/moveSquares'
 import { rollBotAppearance } from './botAppearance'
 import { applyTileCapture, matchTiles } from './boardTiles'
-import { BACK_RANK, collectionRate, CONFIG, cost, eloAfter, kingPrize, matchBot, plasticPercent, SLOTS, type Result } from './config'
+import { BACK_RANK, collectionRate, CONFIG, cost, eloAfter, isCollection, kingPrize, matchBot, plasticPercent, SLOTS, type Result } from './config'
 import { captureValue, equippedKing, newPiece, plasticLoss, reserve } from './economy'
 import type { Game, Lineup, Piece, Preset, Save, Summary } from './model'
 import { completeClockTurn, emptyClocks, engageTimer, settleTimer, startClock, stopClocks, TIMEOUT_REASON, timedOutSide } from './timers'
@@ -213,6 +213,10 @@ export function settleMatch(save: Save, game: Game, result: Result, why: string,
     const piece = newPiece(save, entry.promo, 'promotion', entry.variant, now)
     return [{ t: piece.type, v: piece.variant }]
   })
+  const opponent = game.me === 'w' ? 'b' : 'w'
+  const opponentFinish = game.fv[game.pos.kings[opponent]]
+  const wonKingFinish = result === 'win' && opponentFinish && isCollection(opponentFinish) ? opponentFinish : undefined
+  if (wonKingFinish) newPiece(save, 'k', 'victoire', wonKingFinish, now)
 
   for (const piece of save.pieces) {
     if (piece.status === 'engaged') piece.status = 'reserve'
@@ -230,7 +234,7 @@ export function settleMatch(save: Save, game: Game, result: Result, why: string,
     net: total - replace - (tiles?.lostValue ?? 0) - (kingFinish?.lostValue ?? 0) - (timer?.usageCost ?? 0) - (timer?.increment?.usageCost ?? 0),
     eloBefore: save.elo, eloAfter: newElo, dElo: newElo - save.elo, me: game.me, special: game.special,
     moves: game.moves.length, notation: game.moves, capGain, winGain, coll, collGain,
-    plastic: game.plastic, malus: plasticPercent(game.plastic) / 100, malusLoss, penalty, total, replace, tiles, kingFinish, timer,
+    plastic: game.plastic, malus: plasticPercent(game.plastic) / 100, malusLoss, penalty, total, replace, tiles, kingFinish, wonKingFinish, timer,
     captures: game.captures, lost: game.lost, consumed: game.consumed, gained, reserveNow: reserve(save).length,
   }
   save.elo = newElo

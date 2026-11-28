@@ -5,9 +5,10 @@ import { createServer } from 'vite'
 const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false, watch: null } })
 after(() => vite.close())
 const { cost, CONFIG, isCollection, kingPrizes, MIN_KING_PRICE, VARIANTS } = await vite.ssrLoadModule('/src/game/config.ts')
-const { merchant, newPiece, reserve, equippedKing } = await vite.ssrLoadModule('/src/game/economy.ts')
+const { merchant, newPiece, reserve, equippedKing, kingFinishes } = await vite.ssrLoadModule('/src/game/economy.ts')
 const { availableNpcOffer, freshMarket, validAskingPrice } = await vite.ssrLoadModule('/src/game/marketplace.ts')
-const { beginMatch, settleMatch } = await vite.ssrLoadModule('/src/game/match.ts')
+const { beginMatch, playMove, settleMatch } = await vite.ssrLoadModule('/src/game/match.ts')
+const { default: engine } = await vite.ssrLoadModule('/src/chess/engine.js')
 
 test('la prime suit chaque exemplaire puis la nulle ou la défaite règle sa série', () => {
   const save = { coins: 0, nextId: 1, elo: 800, eloPeak: 800, pieces: [], lineup: {}, history: [],
@@ -46,6 +47,36 @@ test('la prime suit chaque exemplaire puis la nulle ou la défaite règle sa sé
   assert.equal(loss.net, loss.total - 600)
   assert.equal(equippedKing(save), undefined)
   assert.deepEqual(save.pieces.map(piece => [piece.id, piece.kingStreak]), [[other.id, 1]])
+})
+
+test('une victoire ajoute la finition portée par le roi adverse à la réserve', () => {
+  const save = { coins: 0, nextId: 1, elo: 800, eloPeak: 800, pieces: [], lineup: {}, history: [],
+    boardCollection: { equipped: 'paper' }, boardTiles: { equipped: {} },
+    stats: { games: 0, wins: 0, draws: 0, losses: 0, earned: 0, captures: 0, lost: 0, promos: 0 } }
+  const ownKing = newPiece(save, 'k', 'marchand', 'argent', 0)
+  save.kingFinishId = ownKing.id
+  const game = beginMatch(save, 'win', 0, () => .1)
+  game.intro = false
+  game.pos = engine.fromFEN('7k/8/5K2/6Q1/8/8/8/8 b - - 0 1')
+  game.fv = Array(128).fill(null)
+  game.fv[game.pos.kings.b] = 'diamant-poli'
+  const move = (from, to, now) => playMove(save, game, { from: engine.parseSq(from), to: engine.parseSq(to) }, now)
+  move('h8', 'h7', 1)
+  const { end } = move('g5', 'g7', 2)
+  assert.deepEqual(end, ['win', 'Échec et mat'])
+  const receipt = settleMatch(save, game, ...end, 2)
+  assert.equal(receipt.wonKingFinish, 'diamant-poli')
+  assert.deepEqual(kingFinishes(save).map(piece => [piece.variant, piece.origin]), [['argent', 'marchand'], ['diamant-poli', 'victoire']])
+  assert.equal(equippedKing(save)?.id, ownKing.id)
+  assert.equal(save.stats.promos, 0)
+
+  for (const result of ['draw', 'loss']) {
+    const next = beginMatch(save, result, 3, () => .9)
+    next.fv[next.pos.kings.w] = 'or'
+    const summary = settleMatch(save, next, result, result === 'draw' ? 'Pat' : 'Abandon', 4)
+    assert.equal(summary.wonKingFinish, undefined)
+    assert.equal(kingFinishes(save).filter(piece => piece.origin === 'victoire').length, 1)
+  }
 })
 
 test('le roi dispose de chaque finition de collection avec son prix et sa prime propres', () => {

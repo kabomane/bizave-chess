@@ -1,6 +1,7 @@
 import type { PieceType } from '../chess/engine'
 import { BACK_RANK, cost, eloAfter, matchBot } from '../game/config'
-import { bonuses, deployable, equippedKing, inventoryValue, reserve } from '../game/economy'
+import { dailyRewardDay } from '../game/dailyReward'
+import { deployable, equippedKing, inventoryValue, reserve } from '../game/economy'
 import { Header, useApp } from '../ui/context'
 import { HistoryRow, Icon, PieceArt, Price, Section } from '../ui/primitives'
 import { Clandestine } from './Clandestine'
@@ -12,7 +13,7 @@ export function Home() {
   const date = new Date(now)
   const hour = date.getHours()
   const greeting = hour < 6 ? 'Bonne nuit' : hour < 18 ? 'Bonjour' : 'Bonsoir'
-  const bonus = bonuses(save, now)
+  const bonus = save.dailyReward?.day === dailyRewardDay(now) ? save.dailyReward : undefined
   const available = reserve(save).sort((a, b) => cost(b.type, b.variant) - cost(a.type, a.variant))
   const king = equippedKing(save)
   const last = save.history[0]
@@ -43,13 +44,13 @@ export function Home() {
               <button className="btn ghost" onClick={() => go('play')}>Détails</button>
             </div>
           </section>
-          {bonus.amount > 0 && <div className="list mt-3"><div className="claim">
+          {bonus && !bonus.claimed && <div className="list mt-3"><div className="claim">
             <div className="gift"><Icon name="gift" /></div>
             <div className="flex-1">
-              <div className="font-semibold">{bonus.daily && bonus.weekly ? 'Bonus du jour et de la semaine' : bonus.daily ? 'Bonus du jour' : 'Bonus de la semaine'}</div>
-              <div className="muted text-[13px]">Disponible maintenant</div>
+              <div className="font-semibold">Bonus du jour</div>
+              <div className="muted text-[13px]">Série · {bonus.streak} {bonus.streak === 1 ? 'jour' : 'jours'}</div>
             </div>
-            <button className="btn ink sm" disabled={busy} onClick={() => void run({ name: 'claim' })} aria-label={'Récupérer ' + bonus.amount + ' jetons'}><Price>+{bonus.amount}</Price></button>
+            <button className="btn ink sm" disabled={busy} onClick={() => void run({ name: 'claim', day: bonus.day })} aria-label={'Récupérer ' + bonus.amount + ' jetons'}><Price>+{bonus.amount}</Price></button>
           </div></div>}
           {!available.length && coinBalance < 2 && <p className="hint">Ton armée est vide. Les bonus de connexion te permettront de la reconstruire.</p>}
           {coinBalance < 0 && <p className="hint neg">Ton solde est négatif. Récupère tes bonus, gagne des parties ou revends des pièces pour le renflouer.</p>}
