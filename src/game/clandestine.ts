@@ -4,6 +4,7 @@ import { seededRandom } from './economy'
 export const CLANDESTINE_DAY = 86_400_000
 export const CLANDESTINE_NOTICE = 25 * 60_000
 export const CLANDESTINE_BET_LEAD = 2 * 60_000
+export const CLANDESTINE_MIN_MOVE_MS = 500
 export const SPORT_VERSION = 3
 export const isObsoleteSport = (version?: number) => (version ?? 0) < SPORT_VERSION
 export const CLANDESTINE_TIERS = [[1000, 1199], [1200, 1399], [1400, 1599], [1600, 1799], [1800, 2000]] as const
@@ -35,6 +36,7 @@ export type ClandestineSchedule = { lastGeneratedDay: number; nextEligibleStartA
 export type PublicClandestineMatch = {
   id: string; tier: number; startAt: number; betCloseAt: number;
   phase: 'open' | 'locked' | 'live' | 'settled'; totals: MarketTotals;
+  liveUntil?: number;
   player?: Pick<PlayerBet, 'side' | 'stake'>; recap?: ClandestineRecap; result?: ClandestineMatch['result'];
 }
 
@@ -229,7 +231,14 @@ export function publicClandestineMatch(match: ClandestineMatch): PublicClandesti
   if (match.sportVersion !== SPORT_VERSION) return
   if (match.phase === 'hidden' || (match.phase === 'settled' && !hasClandestineAudience(match))) return undefined
   const { id, tier, startAt, betCloseAt, phase, totals, player, recap, result } = match
-  return { id, tier, startAt, betCloseAt, phase, totals, player: player && { side: player.side, stake: player.stake }, recap, result }
+  return { id, tier, startAt, betCloseAt, phase, totals, player: player && { side: player.side, stake: player.stake }, recap, result,
+    ...(phase === 'live' && { liveUntil: clandestineLiveUntil(match) }) }
+}
+
+export function clandestineLiveUntil(match: ClandestineMatch) {
+  if (match.failed) return match.startAt
+  const elapsed = match.timeline?.elapsed ?? ((match.pendingMoves?.at(-1)?.[1] ?? 0) + CLANDESTINE_MIN_MOVE_MS)
+  return match.startAt + elapsed
 }
 
 export function hasClandestineAudience(match: ClandestineMatch) {

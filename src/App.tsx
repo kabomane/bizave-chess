@@ -73,12 +73,15 @@ export function App() {
   useEffect(() => {
     if (!ready) return
     function sync() { void synchronizeClandestine().catch(error => console.error(error)) }
+    function restore(event: PageTransitionEvent) { if (event.persisted) sync() }
     sync()
     const timer = window.setInterval(sync, 1000)
     document.addEventListener('visibilitychange', sync)
+    window.addEventListener('pageshow', restore)
     return () => {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', sync)
+      window.removeEventListener('pageshow', restore)
     }
   }, [ready])
 

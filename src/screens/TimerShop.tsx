@@ -30,7 +30,7 @@ export function TimerShop() {
     </section>
     <section className="shop-range" aria-labelledby="increment-catalog-title">
       <h2 className="h2 mb-2" id="increment-catalog-title">Incrémenteurs</h2>
-      <p className="muted mb-3">{EQUIPMENT_USES} parties par exemplaire. Ajoute du temps après tes coups et réduit le bonus du chrono.</p>
+      <p className="muted mb-3">Réduit le bonus du chrono.</p>
       <div className="list">
         {INCREMENT_CATALOG.map(increment => <div className="row" key={increment.type}>
           <div className="grow">

@@ -14,7 +14,7 @@ import { TileEditor } from './TileEditor'
 import { TimerEquipment } from './TimerShop'
 
 export function Play() {
-  const { save, go, showReceipt } = useApp()
+  const { save, go } = useApp()
   const bot = matchBot(save.elo)
   const ratings = (['win', 'draw', 'loss', 'loss'] as const).map(result => eloAfter(save.elo, bot, result, save.stats.games) - save.elo)
   const position = (elo: number) => (Math.max(400, Math.min(2000, elo)) - 400) / 16 + '%'
@@ -44,7 +44,6 @@ export function Play() {
         </div>
         <button className="btn ink block mt-4" onClick={() => go('prep')}>Préparer l’armée</button>
         <p className="hint">{placing > 0 && <>Parties de placement · encore {placing}, les variations d’Elo comptent double. </>}Les primes de capture s’ajoutent quel que soit le résultat.</p>
-        {save.lastSummary && <button className="link mt-3" onClick={() => showReceipt()}>Voir le dernier bilan</button>}
       </div>
     </div>
   </>

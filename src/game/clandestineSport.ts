@@ -4,7 +4,7 @@ import { captureSquare, moveMarker } from '../chess/moveSquares'
 import { rollBotAppearance } from './botAppearance'
 import type { TilePlacement } from './boardTiles'
 import { seededRandom } from './economy'
-import { encodeClandestineMove, releasedMoveCount, SPORT_VERSION, type SportJob, type TimedMove, type Timeline } from './clandestine'
+import { CLANDESTINE_MIN_MOVE_MS, encodeClandestineMove, releasedMoveCount, SPORT_VERSION, type SportJob, type TimedMove, type Timeline } from './clandestine'
 
 const initialPosition = () => engine.fromFEN('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')
 
@@ -54,7 +54,7 @@ export function simulateClandestine(job: SportJob, onProgress?: (moves: TimedMov
     const complexity = Math.min(1, (legal.length - 1) / 36)
     const ordinary = .6 * (timing() + timing()) / 2 + .4 * complexity
     const variation = timing() < .15 ? timing() : ordinary
-    elapsed += Math.round(500 + variation * 9000)
+    elapsed += Math.round(CLANDESTINE_MIN_MOVE_MS + variation * 9000)
     moves.push([encodeClandestineMove(move), elapsed])
     onProgress?.(moves.slice())
     decorations = moveDecorations(decorations, move, side)

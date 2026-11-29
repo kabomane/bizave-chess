@@ -3,7 +3,7 @@ import type { Table } from 'dexie'
 import type { Color } from '../chess/engine'
 import type { SportMessage, SportResponse } from '../chess/clandestine.worker'
 import {
-  advanceClandestineMarket, CLANDESTINE_DAY, CLANDESTINE_NOTICE, createClandestineMatch, SPORT_VERSION,
+  advanceClandestineMarket, CLANDESTINE_DAY, CLANDESTINE_NOTICE, clandestineLiveUntil, createClandestineMatch, SPORT_VERSION,
   hasClandestineAudience, isObsoleteSport, planClandestineDay, publicClandestineMatch, releasedMoveCount, settleClandestine,
   type ClandestineMatch, type ClandestineSchedule, type SportJob, type TimedMove,
 } from '../game/clandestine'
@@ -242,9 +242,9 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
       if (match.phase === 'settled' && !hasClandestineAudience(match)) return
       const clock = await scheduler.get(key)
       const time = logicalTime(clock?.observedAt ?? 0, Date.now())
+      if (match.phase === 'live' && time >= clandestineLiveUntil(match)) return
       const elapsed = time - match.startAt
       const trajectory = match.timeline ?? (match.pendingMoves && { moves: match.pendingMoves })
-      if (!trajectory && elapsed >= 500) return
       const moves = trajectory?.moves ?? []
       const ply = releasedMoveCount(moves, elapsed)
       if (ply === knownPly) return

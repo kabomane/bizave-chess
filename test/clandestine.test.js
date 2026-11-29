@@ -70,6 +70,38 @@ test('le calendrier ignore les anciens départs à la création et règle les pa
   }
 })
 
+test('la reprise attend une position actuelle et réserve la position finale au bilan', async t => {
+  const match = market.createClandestineMatch(3_000_000, 'reprise', Uint32Array.of(11, 22, 33, 44, 55, 66, 77, 88))
+  match.phase = 'live'
+  let now = match.startAt + 499
+  t.mock.method(Date, 'now', () => now)
+  const db = { transaction: async (_mode, _tables, read) => read() }
+  const matches = { get: async () => match }
+  const scheduler = { get: async () => undefined }
+  const { readFrame } = createClandestineStorage(db, matches, scheduler, undefined, 'local')
+  const elapsed = milliseconds => { now = match.startAt + milliseconds }
+  const move = (from, to, time) => [market.encodeClandestineMove({ from: engine.parseSq(from), to: engine.parseSq(to), promo: null }), time]
+
+  assert.equal((await readFrame(match.id, -1)).ply, 0)
+  elapsed(2000)
+  match.pendingMoves = [move('e2', 'e4', 1000)]
+  assert.equal(market.publicClandestineMatch(match).liveUntil, match.startAt + 1500)
+  assert.equal(await readFrame(match.id, -1), undefined)
+
+  match.pendingMoves.push(move('e7', 'e5', 3000), move('g1', 'f3', 5000))
+  const current = await readFrame(match.id, -1)
+  assert.equal(current.ply, 1)
+  assert.equal(current.last.to, engine.parseSq('e4'))
+
+  match.timeline = { moves: match.pendingMoves, elapsed: 5000, outcome: 'w', reason: 'Échec et mat' }
+  elapsed(5000)
+  assert.equal(market.publicClandestineMatch(match).liveUntil, now)
+  assert.equal(await readFrame(match.id, current.ply), undefined)
+  match.phase = 'settled'
+  match.viewedDetails = true
+  assert.equal((await readFrame(match.id, current.ply)).ply, 3)
+})
+
 test('la simulation agrégée rattrape les mises une seule fois, puis fige les frais', () => {
   const start = 3_000_000
   const seeds = Uint32Array.from([11, 22, 33, 44, 55, 66, 77, 88])

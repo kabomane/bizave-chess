@@ -23,24 +23,36 @@ function signedCoins(value: bigint) {
   return `${value > 0n ? '+' : value < 0n ? '−' : ''}${formatCoins(value < 0n ? -value : value)}`
 }
 
+function displayPhase(match: PublicClandestineMatch, now: number) {
+  if (match.phase === 'settled' || now < (match.liveUntil ?? match.startAt)) return match.phase
+  return 'syncing'
+}
+
 function useClandestineClock(active: boolean) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (!active) return
     function tick() { setNow(previous => Math.max(previous, Date.now())) }
+    function restore(event: PageTransitionEvent) { if (event.persisted) tick() }
     tick()
     const timer = window.setInterval(tick, 1000)
     document.addEventListener('visibilitychange', tick)
-    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', tick) }
+    window.addEventListener('pageshow', restore)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+      window.removeEventListener('pageshow', restore)
+    }
   }, [active])
   return now
 }
 
 export function Clandestine() {
   const matches = useLiveQuery(readClandestine, [])
-  const ordered = [...matches ?? []].sort((a, b) => phaseOrder[a.phase] - phaseOrder[b.phase] || a.startAt - b.startAt)
+  const now = useClandestineClock(!!matches?.some(match => match.phase !== 'settled'))
+  const ordered = (matches ?? []).filter(match => displayPhase(match, now) !== 'syncing')
+    .sort((a, b) => phaseOrder[a.phase] - phaseOrder[b.phase] || a.startAt - b.startAt)
   const { openClandestine } = useApp()
-  const now = useClandestineClock(ordered.some(match => match.phase === 'open' || match.phase === 'locked'))
   if (!ordered.length) return null
   const title = ordered.some(match => match.phase !== 'settled') ? 'Parties clandestines'
     : ordered.length === 1 ? 'Bilan clandestin' : 'Bilans clandestins'
@@ -73,7 +85,7 @@ function MatchCard({ match, now, open }: { match: PublicClandestineMatch; now: n
 export function ClandestinePage({ id }: { id: string }) {
   const matches = useLiveQuery(readClandestine, [])
   const match = matches?.find(item => item.id === id)
-  const now = useClandestineClock(match?.phase === 'open' || match?.phase === 'locked')
+  const now = useClandestineClock(!!match && match.phase !== 'settled')
   const heading = useRef<HTMLHeadingElement>(null)
   const { go } = useApp()
   const back = () => go('home')
@@ -93,7 +105,8 @@ function Meeting({ match, now, close }: { match: PublicClandestineMatch; now: nu
   const { save, busy, run } = useApp()
   const [side, setSide] = useState<Color>()
   const [amount, setAmount] = useState('')
-  const { id, phase } = match
+  const { id } = match
+  const phase = displayPhase(match, now)
   const balance = save.coins
   const stake = /^[0-9]+$/.test(amount) ? Number(amount) : 0
   const canBet = phase === 'open' && now < match.betCloseAt
@@ -108,7 +121,7 @@ function Meeting({ match, now, close }: { match: PublicClandestineMatch; now: nu
         <div>
           <p className="kicker">Palier {TIER_NAMES[match.tier]}</p>
           <p className="clandestine-phase">{canBet ? <>Mises ouvertes <span className="timer">{countdown(match.betCloseAt - now)}</span></>
-            : upcoming ? 'Mises closes' : phase === 'live' ? 'En direct' : 'Partie terminée'}</p>
+            : upcoming ? 'Mises closes' : phase === 'live' ? 'En direct' : phase === 'syncing' ? 'Synchronisation du direct…' : 'Partie terminée'}</p>
         </div>
         {upcoming && <div className="clandestine-start">
           <span className="kicker">Départ dans</span>
@@ -229,12 +242,14 @@ function LiveBoard({ id, finished, inline = false }: {
     }
     let mounted = true
     let inFlight = false
+    let revision = 0
     async function tick() {
       if (inFlight || document.hidden) return
       inFlight = true
+      const requestRevision = revision
       try {
         const next = await readClandestineFrame(id, cursor.ply)
-        if (!mounted || document.hidden) return
+        if (!mounted || document.hidden || requestRevision !== revision) return
         if (next) {
           setDisplay({ frame: next, animate: cursor.continuous && cursor.ply >= 0 && next.ply === cursor.ply + 1 })
           cursor.ply = next.ply
@@ -242,17 +257,33 @@ function LiveBoard({ id, finished, inline = false }: {
         }
         setFailed(false)
       } catch {
-        if (mounted) setFailed(true)
-      } finally { inFlight = false }
+        if (mounted && !document.hidden && requestRevision === revision) setFailed(true)
+      } finally {
+        inFlight = false
+        if (mounted && requestRevision !== revision && !document.hidden) void tick()
+      }
     }
-    function visibilityChanged() {
-      if (document.hidden) cursor.continuous = false
-      else void tick()
+    function resetPlayback() {
+      revision++
+      cursor.ply = -1
+      cursor.continuous = false
+      setDisplay(undefined)
+      setFailed(false)
     }
+    function visibilityChanged() { resetPlayback(); if (!document.hidden) void tick() }
+    function restore(event: PageTransitionEvent) { if (event.persisted) visibilityChanged() }
     void tick()
     const timer = finished ? undefined : window.setInterval(tick, 250)
     document.addEventListener('visibilitychange', visibilityChanged)
-    return () => { mounted = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', visibilityChanged) }
+    window.addEventListener('pagehide', resetPlayback)
+    window.addEventListener('pageshow', restore)
+    return () => {
+      mounted = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', visibilityChanged)
+      window.removeEventListener('pagehide', resetPlayback)
+      window.removeEventListener('pageshow', restore)
+    }
   }, [id, finished, visible])
 
   return <div className={'clandestine-live' + (inline ? ' clandestine-live-inline' : '')} ref={root}>
