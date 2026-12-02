@@ -3,10 +3,11 @@ import type { Table } from 'dexie'
 import type { Color } from '../chess/engine'
 import type { SportMessage, SportResponse } from '../chess/clandestine.worker'
 import {
-  advanceClandestineMarket, CLANDESTINE_DAY, CLANDESTINE_NOTICE, clandestineLiveUntil, createClandestineMatch, SPORT_VERSION,
+  advanceClandestineMarket, CLANDESTINE_DAY, CLANDESTINE_NOTICE, MAX_CLANDESTINE_GAP_MS, clandestineLiveUntil, createClandestineMatch, SPORT_VERSION,
   hasClandestineAudience, isObsoleteSport, planClandestineDay, publicClandestineMatch, releasedMoveCount, settleClandestine,
   type ClandestineMatch, type ClandestineSchedule, type SportJob, type TimedMove,
 } from '../game/clandestine'
+import { applyActiveCooldown, replanHidden } from '../game/clandestineActive'
 import { clandestinePosition, sportAppearanceSeed } from '../game/clandestineSport'
 import { seededRandom } from '../game/economy'
 import type { Profile } from '../game/model'
@@ -14,6 +15,8 @@ import type { Profile } from '../game/model'
 type BetCommand = { name: 'clandestineBet'; id: string; side: Color; stake: number; request: string }
 type ViewerCommand = { name: 'clandestineWatch' | 'clandestineAcknowledge'; id: string }
 export type ClandestineCommand = BetCommand | ViewerCommand
+  | { name: 'clandestineActiveRegister'; id: string; minutes: number }
+  | { name: 'clandestineActiveCheckIn'; id: string }
 
 // With 96 possible pawn moves and 30 captures, the draw policy bounds the gap between zeroing moves.
 const MAX_SPORT_DURATION = (96 + 30 + 1) * 100 * 9500
@@ -60,7 +63,7 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
     const storedSchedule = await scheduler.get(key)
     const time = logicalTime(storedSchedule?.observedAt ?? 0, now)
     const saved = storedSchedule ?? { lastGeneratedDay: Math.floor(time / CLANDESTINE_DAY) - 1, nextEligibleStartAt: 0, observedAt: time }
-    const schedule = { ...saved }
+    const schedule: ClandestineSchedule = { ...saved }
     const horizon = Math.floor((time + CLANDESTINE_NOTICE) / CLANDESTINE_DAY)
     const records = await matches.toArray()
     const changes = new Map<string, ClandestineMatch>()
@@ -80,8 +83,22 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
       }
     }
 
+    const participant = records.find(match => match.fighter && match.phase !== 'settled')
+    if (participant) {
+      const displaced = replanHidden(records, participant, time)
+      for (const match of displaced.changed) changes.set(match.id, match)
+      for (const id of displaced.removed) { changes.delete(id); removals.push(id) }
+      const lastShift = Math.max(0, ...displaced.changed.map(match => match.startAt))
+      const horizonEnd = (schedule.lastGeneratedDay + 1) * CLANDESTINE_DAY
+      if (lastShift + MAX_CLANDESTINE_GAP_MS >= horizonEnd) {
+        schedule.nextEligibleStartAt = Math.max(schedule.nextEligibleStartAt, lastShift + MAX_CLANDESTINE_GAP_MS)
+      }
+    }
+    const removed = new Set(removals)
     let observing = false
     for (const match of records) {
+      if (removed.has(match.id) || match.fighter) continue
+      if (participant && match.phase === 'hidden') continue
       if (match.sportVersion !== SPORT_VERSION) {
         if (isObsoleteSport(match.sportVersion)) removals.push(match.id)
         continue
@@ -113,6 +130,8 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
 
       const outcome = timeline?.outcome ?? 'void'
       const reason = timeline?.reason ?? 'Incident technique'
+      const endedAt = timeline ? match.startAt + timeline.elapsed : time
+      applyActiveCooldown(schedule, match, endedAt)
       const recap = settleClandestine(match, outcome, reason, time)
       if (recap) {
         const balance = BigInt(wallet.coins) + recap.delta
@@ -199,7 +218,7 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
   function applyViewer(command: ViewerCommand) {
     return db.transaction('rw', matches, async () => {
       const match = await matches.get(command.id)
-      if (match?.sportVersion !== SPORT_VERSION) return { changed: false }
+      if (match?.sportVersion !== SPORT_VERSION || (match.fighter && command.name === 'clandestineWatch')) return { changed: false }
       if (command.name === 'clandestineAcknowledge') {
         if (match?.phase !== 'settled') return { changed: false }
         await matches.delete(match.id)
@@ -214,6 +233,7 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
   async function applyBet(wallet: Pick<Profile, 'coins'>, command: BetCommand, now: number) {
     const match = await matches.get(command.id)
     if (match?.sportVersion !== SPORT_VERSION) return { changed: false, message: 'Cette rencontre est terminée.' }
+    if (match.fighter) return { changed: false, message: 'Tu ne peux pas miser sur ta propre rencontre.' }
     if (match.player?.requests.includes(command.request)) return { changed: false }
     if (match.phase !== 'open' || now < match.revealAt || now >= match.betCloseAt) return { changed: false, message: 'Les mises sont closes.' }
     const { side, stake, request } = command
@@ -232,13 +252,16 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
 
   async function readPublic() {
     const active = await matches.where('phase').anyOf('open', 'locked', 'live', 'settled').toArray()
-    return active.flatMap(match => publicClandestineMatch(match) ?? []).sort((a, b) => a.startAt - b.startAt)
+    const profile = active.some(match => match.fighter && match.phase === 'settled') ? await profiles.get(key) : undefined
+    const history = new Set(profile?.history.map(entry => entry.id) ?? [])
+    return active.filter(match => !match.fighter || match.phase !== 'settled' || history.has(match.id))
+      .flatMap(match => publicClandestineMatch(match) ?? []).sort((a, b) => a.startAt - b.startAt)
   }
 
   async function readFrame(id: string, knownPly: number) {
     const frame = await db.transaction('rw', tables, async () => {
       const match = await matches.get(id)
-      if (match?.sportVersion !== SPORT_VERSION || (match.phase !== 'live' && match.phase !== 'settled')) return
+      if (match?.sportVersion !== SPORT_VERSION || match.fighter || (match.phase !== 'live' && match.phase !== 'settled')) return
       if (match.phase === 'settled' && !hasClandestineAudience(match)) return
       const clock = await scheduler.get(key)
       const time = logicalTime(clock?.observedAt ?? 0, Date.now())

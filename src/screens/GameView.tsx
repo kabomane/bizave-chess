@@ -4,7 +4,8 @@ import { boardDecorations, thinkingDelay, type AutomateTurn } from '../chess/aut
 import { BOARD_THEMES } from '../game/boardThemes'
 import { cost, eloAfter, NAMES, plasticPercent } from '../game/config'
 import { captureValue, plasticLoss, seededRandom } from '../game/economy'
-import { liveCollection } from '../game/match'
+import { abandonmentPenalty, botTurnSeed, liveCollection } from '../game/match'
+import { hourglassAt, type Hourglass } from '../game/hourglass'
 import type { Game } from '../game/model'
 import { clockDeadline, timeLeft, type MatchTimer } from '../game/timers'
 import { Board, squareVariant } from '../ui/Board'
@@ -67,49 +68,68 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
   const ply = game.moves.length
   const check = engine.inCheck(game.pos)
   const timer = game.clocks[game.me]
+  const activeClock = game.clandestine?.hourglass
+  const botPrepared = !!game.clandestine?.botMove
+  const penalty = abandonmentPenalty(game)
 
   useEffect(() => {
-    if (myTurn || ended) return
+    if (myTurn || ended || botPrepared) return
     let done = false
     let worker: Worker | undefined
     let timeout: number | undefined
     let delay: number | undefined
     const start = performance.now()
-    const seed = crypto.getRandomValues(new Uint32Array(1))[0]
+    const seed = game.clandestine ? botTurnSeed(game) : crypto.getRandomValues(new Uint32Array(1))[0]
     const thinking = thinkingDelay(structuredClone(game.pos), seededRandom(seed ^ 0x2c1b3c6d))
+    const byId = new Map(save.pieces.map(piece => [piece.id, piece]))
+    const variants = game.pos.b.map((piece, square) => piece ? squareVariant(game, byId, square) : null)
+    const decorations = game.me === 'w' ? boardDecorations(variants, game.tiles?.board, game.botTiles)
+      : boardDecorations(variants, game.botTiles, game.tiles?.board)
+    const turn: AutomateTurn = { position: game.pos, elo: game.bot.elo, decorations, seed, lastTo: game.last?.to ?? -1 }
     const fallback = () => engine.choose(structuredClone(game.pos), { depth: 1, q: 4, temp: 30, rate: 0, margin: 0, time: 0 },
       { maxNodes: 5000, random: seededRandom(seed ^ 0x35b22c) })?.move
+    let attempts = 0
     function complete(move?: Move | null) {
       if (done) return
-      done = true
       window.clearTimeout(timeout)
       worker?.terminate()
+      if (game.clandestine && !move && attempts < 2) {
+        launch()
+        return
+      }
+      done = true
+      if (game.clandestine) {
+        void run({ name: 'activeBotPlan', id: game.id, ply, move: move ?? null })
+        return
+      }
       const selected = move ?? fallback()
       if (!selected) return
       delay = window.setTimeout(() => {
         void run({ name: 'move', id: game.id, ply, by: 'bot', move: selected })
       }, Math.max(0, thinking - (performance.now() - start)))
     }
-    try {
-      worker = new Worker(new URL('../chess/bot.worker.ts', import.meta.url), { type: 'module' })
-      worker.onmessage = (event: MessageEvent<Move | null>) => complete(event.data)
-      worker.onerror = () => complete()
-      const byId = new Map(save.pieces.map(piece => [piece.id, piece]))
-      const variants = game.pos.b.map((piece, square) => piece ? squareVariant(game, byId, square) : null)
-      const decorations = game.me === 'w' ? boardDecorations(variants, game.tiles?.board, game.botTiles)
-        : boardDecorations(variants, game.botTiles, game.tiles?.board)
-      worker.postMessage({ position: game.pos, elo: game.bot.elo, decorations, seed, lastTo: game.last?.to ?? -1 } satisfies AutomateTurn)
-      timeout = window.setTimeout(() => complete(), 15_000)
-    } catch {
-      complete()
+    function launch() {
+      attempts++
+      try {
+        const current = new Worker(new URL('../chess/bot.worker.ts', import.meta.url), { type: 'module' })
+        worker = current
+        current.onmessage = (event: MessageEvent<Move | null>) => { if (worker === current) complete(event.data) }
+        current.onerror = () => { if (worker === current) complete() }
+        current.onmessageerror = () => { if (worker === current) complete() }
+        current.postMessage(turn)
+        timeout = window.setTimeout(() => complete(), 15_000)
+      } catch {
+        complete()
+      }
     }
+    launch()
     return () => {
       done = true
       worker?.terminate()
       window.clearTimeout(timeout)
       window.clearTimeout(delay)
     }
-  }, [game, myTurn, ply, run, ended, save.pieces])
+  }, [game.id, myTurn, ply, run, ended, botPrepared])
 
   useEffect(() => {
     const list = moves.current
@@ -130,13 +150,13 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
     else void submit(choices[0])
   }
 
-  const resignationBalance = coinBalance + gain - plasticLoss(gain, game.plastic) - game.bot.reward + tileBonuses - tilePenalties
+  const resignationBalance = coinBalance + gain - plasticLoss(gain, game.plastic) - penalty + tileBonuses - tilePenalties
   const resignationElo = eloAfter(save.elo, game.bot, 'loss', save.stats.games) - save.elo
 
   return <div id="gameview">
     <header className="gtop">
       <button className="icon-btn" disabled={ended} onClick={() => { clearError(); setMenu('main') }} aria-label="Menu de partie"><Icon name="dots" /></button>
-      <div className="mid">{ended ? 'Partie terminée' : 'Coup ' + (Math.floor(ply / 2) + 1)}</div>
+      <div className="mid">{ended ? 'Partie terminée' : (activeClock ? 'Clandestine · coup ' : 'Coup ') + (Math.floor(ply / 2) + 1)}</div>
       <button className="icon-btn" aria-label="Sons" aria-pressed={settings.sound} onClick={() => setSettings({ sound: !settings.sound })}>
         <Icon name={settings.sound ? 'sound' : 'mute'} />
       </button>
@@ -146,7 +166,7 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
         <div className="who"><Seal bot={game.bot} small /><div className="min-w-0">
           <div className="nm">{game.bot.name}<i className={'turn' + (!myTurn && !ended ? ' on' : '')} />
             <span className="think" hidden={myTurn || ended} aria-label="L’Automate réfléchit"><i /><i /><i /></span>
-          </div><div className="sub">{game.bot.elo} ELO</div>
+          </div><div className="sub">{game.bot.elo} ELO</div>{activeClock && <HourglassReadout clock={activeClock} color={enemy} ended={ended} label="Sablier de l’Automate" />}
         </div></div>
         <div className="caps" aria-label="Pièces perdues"><PieceStack pieces={game.lost} color={game.me} />
           {game.lost.length > 0 && <span className="gain neg num">{lostValue ? signed(-lostValue) : '0'}</span>}
@@ -156,6 +176,7 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
       <div className="pbar">
         <div className="who"><div className={'you' + (game.me === 'b' ? ' dark' : '')}>V</div><div className="min-w-0">
           <div className="nm">Vous<i className={'turn' + (myTurn && !ended ? ' on' : '')} />{check && myTurn && <span className="check-flag">échec</span>}</div>
+          {activeClock && <HourglassReadout clock={activeClock} color={game.me} ended={ended} label="Ton sablier" />}
           {timer && <PlayerClock timer={timer} id={game.id} ply={ply} />}
           <div className="sub" id="engaged">
             {coll > 0 ? <>bonus <b>{percent(coll)}</b></> : game.coll > 0 && 'bonus perdu'}
@@ -195,7 +216,8 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
       <p className="detail-meta">Tu gardes tes primes de capture. La pénalité peut rendre ton solde négatif.</p>
       <div className="list">
         {game.kingFinish && <div className="row"><span className="grow">Finition du roi</span><span className="neg">Perdue</span></div>}
-        <div className="row"><span className="grow">Pénalité d’abandon</span><Price className="neg">{signed(-game.bot.reward)}</Price></div>
+        {game.clandestine && <div className="row"><span className="grow">Frais clandestins</span><Price>{formatCoins(game.clandestine.fees)}</Price></div>}
+        <div className="row"><span className="grow">Pénalité d’abandon</span><Price className="neg">{signed(-penalty)}</Price></div>
         <div className="row"><span className="grow">Elo</span><b className="num neg">{signed(resignationElo)}</b></div>
         <div className="row"><span className="grow">Solde après abandon</span><b className={'num ' + (resignationBalance < 0 ? 'neg' : '')}>{balance(resignationBalance)}</b></div>
       </div>
@@ -205,6 +227,24 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
       </div>
     </FullScreen>}
   </div>
+}
+
+function HourglassReadout({ clock, color, ended, label }: { clock: Hourglass; color: 'w' | 'b'; ended: boolean; label: string }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (ended) return
+    const tick = () => setNow(previous => Math.max(previous, Date.now()))
+    tick()
+    const timer = window.setInterval(tick, 200)
+    document.addEventListener('visibilitychange', tick)
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', tick) }
+  }, [ended])
+  const remaining = ended ? clock.remaining : hourglassAt(clock, now)
+  const runningSeconds = Math.ceil(remaining[clock.side] / 1000)
+  const seconds = color === clock.side ? runningSeconds : (remaining.w + remaining.b) / 1000 - runningSeconds
+  const display = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  return <span className={`player-clock num${seconds <= 10 ? ' neg' : ''}`} role="timer" aria-label={label}
+    data-running={!ended && clock.side === color || undefined}><Icon name="clock" />{display}</span>
 }
 
 function PlayerClock({ timer, id, ply }: { timer: MatchTimer; id: string; ply: number }) {

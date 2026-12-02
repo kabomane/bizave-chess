@@ -5,7 +5,7 @@ import { merchant } from './game/economy'
 import { marketHasUpdates } from './game/marketplace'
 import type { Game, Settings } from './game/model'
 import { Army } from './screens/Army'
-import { ClandestinePage } from './screens/Clandestine'
+import { ClandestinePage, PREPARE_ACTIVE } from './screens/Clandestine'
 import { GameView, Intro } from './screens/GameView'
 import { Home } from './screens/Home'
 import { Play, Prep } from './screens/Play'
@@ -96,7 +96,7 @@ export function App() {
     return () => media.removeEventListener('change', apply)
   }, [settings])
 
-  const view = game ? game.intro ? 'intro' : 'game' : screen
+  const view = game ? game.intro ? 'intro' : 'game' : screen === 'clandestineArmy' ? 'prep' : screen
   useEffect(() => {
     document.body.classList.toggle('ingame', view === 'intro' || view === 'game')
     document.body.classList.toggle('full', ['intro', 'game', 'prep', 'summary', 'clandestine'].includes(view))
@@ -144,7 +144,7 @@ export function App() {
   }, [])
 
   const run = useCallback(async (command: Command): Promise<Feedback> => {
-    const automatic = command.name === 'syncMarket' || command.name === 'clandestineWatch' || command.name === 'timeout' ||
+    const automatic = command.name === 'syncMarket' || command.name === 'clandestineWatch' || command.name === 'timeout' || command.name === 'activeBotPlan' ||
       (command.name === 'move' && command.by === 'bot')
     if (!automatic && pending.current) return { changed: false }
     if (!automatic) {
@@ -221,6 +221,7 @@ export function App() {
         {screen === 'home' && <Home />}
         {screen === 'play' && <Play />}
         {screen === 'prep' && <Prep />}
+        {screen === 'clandestineArmy' && <Prep clandestineBack={() => context.openClandestine(PREPARE_ACTIVE)} />}
         {screen === 'army' && <Army />}
         {screen === 'shop' && <Shop />}
         {screen === 'profile' && <Profile />}
@@ -229,7 +230,7 @@ export function App() {
           <button className="btn line" onClick={() => go('play')}>Retour</button>)}
       </>}
     </main>
-    {!game && screen !== 'prep' && screen !== 'summary' && screen !== 'clandestine' && <nav aria-label="Navigation principale"><div className="in">
+    {!game && screen !== 'prep' && screen !== 'clandestineArmy' && screen !== 'summary' && screen !== 'clandestine' && <nav aria-label="Navigation principale"><div className="in">
       {navigation.map(([key, label]) => <button key={key} className={key === screen ? 'on' : ''} aria-current={key === screen ? 'page' : undefined} onClick={() => go(key)}>
         <Icon name={key} /><span>{label}</span>{key === 'shop' && context.merchantHasNews && <i className="badge" />}
       </button>)}

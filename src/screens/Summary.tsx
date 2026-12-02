@@ -1,3 +1,4 @@
+import { ACTIVE_INCIDENT, FORFEIT_REASON } from '../game/clandestineActive'
 import { VARIANTS } from '../game/config'
 import type { Summary as Receipt } from '../game/model'
 import { useApp } from '../ui/context'
@@ -6,6 +7,16 @@ import { MoveList } from './GameView'
 
 export function Summary({ receipt, back }: { receipt: Receipt; back: () => void }) {
   const { go } = useApp()
+  if (receipt.kind === 'clandestineActive' && (receipt.why === ACTIVE_INCIDENT || receipt.why === FORFEIT_REASON)) {
+    const forfeited = receipt.why === FORFEIT_REASON
+    return <><div className="result">
+      <p className="kicker">Clandestine active</p>
+      <h1 className="stamp m-0">{forfeited ? 'Forfait' : 'Annulée'}</h1>
+      <p className="sub">{forfeited ? 'Présence non confirmée avant la clôture des mises.' : 'Incident technique. Ta participation quotidienne est de nouveau disponible.'}</p>
+      <p className="sub">Aucune pièce perdue et aucune pénalité en jetons.</p>
+      {forfeited && <p className="sub">Elo : {receipt.eloBefore} → {receipt.eloAfter} ({signed(receipt.dElo)})</p>}
+    </div><button className="btn line block mt-4" onClick={back}>Terminer</button></>
+  }
   const title = { win: 'Victoire', loss: 'Défaite', draw: 'Nulle' }[receipt.result]
   const moves = Math.ceil(receipt.moves / 2)
   const enemy = receipt.me === 'w' ? 'b' : 'w'
@@ -18,6 +29,7 @@ export function Summary({ receipt, back }: { receipt: Receipt; back: () => void 
 
   return <>
     <div className="result">
+      {receipt.kind && <p className="kicker">Clandestine active</p>}
       <h1 className={`stamp m-0 ${receipt.result === 'draw' ? 'ink' : ''}`}>{title}</h1>
       <div className="sub">{receipt.why} contre {receipt.bot} · {moves} {moves === 1 ? 'coup' : 'coups'}</div>
       <div className="elo-chg"><span className="num">{receipt.eloBefore}</span><span className="arr">→</span>
@@ -28,7 +40,7 @@ export function Summary({ receipt, back }: { receipt: Receipt; back: () => void 
     <div className="desktop-split summary-layout">
       <div className="list ledger mt-[22px]">
         <Entry value={'+' + receipt.capGain}>Primes de capture <span className="muted">× {receipt.captures.length}</span></Entry>
-        <Entry value={receipt.winGain ? signed(receipt.winGain) : '—'}>Bonus de victoire</Entry>
+        <Entry value={receipt.winGain ? signed(receipt.winGain) : '—'}>{receipt.kind ? 'Frais clandestins remportés' : 'Bonus de victoire'}</Entry>
         {!!king?.bonus && <Entry value={signed(king.bonus)}>Prime du roi · {king.streak} {king.streak === 1 ? 'victoire' : 'victoires'} de suite</Entry>}
         {king && receipt.result === 'draw' && <Entry value="0">Série du roi remise à zéro</Entry>}
         {receipt.coll > 0 && <Entry value={signed(receipt.collGain)}>Bonus de collection <span className="muted">{percent(receipt.coll)}</span></Entry>}
@@ -66,7 +78,7 @@ export function Summary({ receipt, back }: { receipt: Receipt; back: () => void 
           <div className="moves num"><MoveList notation={receipt.notation} /></div>
         </details>}
         <div className="mt-[22px] grid grid-cols-[1fr_1.4fr] gap-2.5">
-          <button className="btn line" onClick={back}>Terminer</button><button className="btn ink" onClick={() => go('prep')}>Rejouer</button>
+          <button className="btn line" onClick={back}>Terminer</button><button className="btn ink" onClick={() => go(receipt.kind ? 'home' : 'prep')}>{receipt.kind ? 'Accueil' : 'Rejouer'}</button>
         </div>
       </div>
     </div>

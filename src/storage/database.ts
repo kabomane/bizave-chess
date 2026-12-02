@@ -1,15 +1,18 @@
 import Dexie, { type EntityTable, type Table } from 'dexie'
-import type { Move } from '../chess/engine'
+import engine, { type Move } from '../chess/engine'
 import { BOARD_THEMES, startingBoardCollection, type BoardTheme } from '../game/boardThemes'
 import { emptyTileCollection, equipTile, TILE_CATALOG, type TileId } from '../game/boardTiles'
-import { isObsoleteSport, type ClandestineMatch, type ClandestineSchedule } from '../game/clandestine'
-import { CONFIG, cost, LIMIT, MIN_KING_PRICE, resale, setPrice, SLOTS, TYPES, type ArmyType, type StandardVariant } from '../game/config'
+import { advanceClandestineMarket, CLANDESTINE_DAY, MAX_CLANDESTINE_GAP_MS, isObsoleteSport, marketFees, safeFees, settleClandestineMarket, type ClandestineMatch, type ClandestineSchedule } from '../game/clandestine'
+import { activeBlock, activeOpponent, activeOutcome, ACTIVE_INCIDENT, applyActiveCooldown, canCheckIn, createActiveMatch,
+  FORFEIT_REASON, isProtectedPassive, replanHidden } from '../game/clandestineActive'
+import { hourglassAt, hourglassDeadline } from '../game/hourglass'
+import { CONFIG, eloAfter, cost, LIMIT, MIN_KING_PRICE, resale, setPrice, SLOTS, TYPES, type ArmyType, type StandardVariant } from '../game/config'
 import { dailyRewardDay, dailyRewardForLogin } from '../game/dailyReward'
-import { kingFinishes, merchant, newPiece } from '../game/economy'
+import { equippedKing, kingFinishes, merchant, newPiece, reserve, seededRandom } from '../game/economy'
 import { availableNpcOffer, freshMarket, makeListing, marketHasUpdates, offerExpiresAt, progressListing, validAskingPrice } from '../game/marketplace'
-import { beginMatch, finished, makeLineup, playMove, readyMatch, settleMatch, timedOut, validLineup } from '../game/match'
+import { activeBotDue, beginMatch, finished, makeLineup, playMove, readyMatch, settleMatch, timedOut, validLineup } from '../game/match'
 import type { Game, History, Piece, Preset, Profile, Save, Settings, Summary } from '../game/model'
-import { emptyEquipment, equipTimeEquipment, EQUIPMENT_USES, INCREMENT_CATALOG, normalizeClocks, TIMER_CATALOG,
+import { emptyEquipment, equipTimeEquipment, EQUIPMENT_USES, INCREMENT_CATALOG, normalizeClocks, TIMER_CATALOG, TIMEOUT_REASON,
   type IncrementType, type TimerType } from '../game/timers'
 import { createClandestineStorage, type ClandestineCommand } from './clandestine'
 import { discardLegacySave, linkLegacyReceipt, migrateSave, migrateSettings } from './legacy'
@@ -46,6 +49,7 @@ export type Command =
   | { name: 'equipTimer' | 'equipIncrement'; id: number | null }
   | { name: 'start'; id: string }
   | ({ name: 'ready' | 'resign' | 'timeout' } & GameAction)
+  | ({ name: 'activeBotPlan'; move: MoveRequest | null } & GameAction)
   | ({ name: 'move'; move: MoveRequest; by: 'player' | 'bot' } & GameAction)
   | ClandestineCommand
 
@@ -168,9 +172,21 @@ db.version(11).stores({}).upgrade(async transaction => {
   const purged = await matches.filter(match => isObsoleteSport(match.sportVersion)).delete()
   if (purged && !await matches.count()) await transaction.table('clandestineScheduler').clear()
 })
+db.version(12).stores({}).upgrade(transaction =>
+  transaction.table<ClandestineMatch, string>('clandestineMatches').toCollection().modify(match => { match.kind ??= 'passive' }))
 const clandestine = createClandestineStorage(db, db.clandestineMatches, db.clandestineScheduler, db.profile, KEY)
 const saveTables = [db.profile, db.inventory, db.active, db.receipts, db.ledger, ...clandestine.tables]
-export const synchronizeClandestine = clandestine.synchronize
+export async function synchronizeClandestine() {
+  await clandestine.synchronize()
+  await db.transaction('rw', saveTables, async () => {
+    const save = await readSnapshot()
+    if (!save?.clandestineEntry) return
+    const before = inventorySnapshot(save)
+    if (await advanceActive(save, await activeTime())) await writeSave(save, before)
+  })
+}
+
+export const readActiveCooldown = async () => (await db.clandestineScheduler.get(KEY))?.activeCooldownUntil ?? 0
 export const readClandestine = clandestine.readPublic
 export const readClandestineFrame = clandestine.readFrame
 
@@ -181,11 +197,26 @@ async function pruneMatchRecords(history: History[], receipts: Table<Summary, st
 }
 
 async function recordMatch(save: Save, game: Game, result: Summary['result'], why: string, now: number) {
+  if (game.clandestine) {
+    const exact = why === TIMEOUT_REASON
+      ? hourglassDeadline(game.clandestine.hourglass) : now
+    const match = await db.clandestineMatches.get(game.id)
+    if (!match?.fighter || match.phase !== 'live') throw new Error('Rencontre active introuvable.')
+    const outcome = activeOutcome(game.me, result)
+    game.clandestine.fees = safeFees(settleClandestineMarket(match, outcome, why, exact).fees)
+    game.clandestine.hourglass = { ...game.clandestine.hourglass, remaining: hourglassAt(game.clandestine.hourglass, exact), since: exact }
+    await closeActive(save, match, outcome, why, exact, now)
+    now = exact
+  }
   const summary = settleMatch(save, game, result, why, now)
+  await persistReceipt(save, summary, now)
+  return summary
+}
+
+async function persistReceipt(save: Save, summary: Summary, now: number) {
   await db.receipts.add(summary)
   await db.ledger.add({ kind: 'match', amount: summary.total, reference: summary.id, at: now })
   await pruneMatchRecords(save.history, db.receipts, db.ledger)
-  return summary
 }
 
 async function finishMatch(save: Save, game: Game, result: Summary['result'], why: string, now: number): Promise<Feedback> {
@@ -259,7 +290,7 @@ export function initialize() {
       const active = await db.active.get(KEY)
       if (active) {
         active.clocks = normalizeClocks(active.clocks)
-        const end = timedOut(active, now)
+        const end = !active.clandestine && timedOut(active, now)
         if (end) {
           const save = await readSnapshot()
           if (save) {
@@ -331,11 +362,54 @@ export async function commit(command: Command): Promise<Feedback> {
     const result = await db.transaction('rw', saveTables, async () => {
       const save = await readSnapshot()
       if (!save || (waitingSaveSeed !== undefined && waitingSaveSeed !== save.seed)) return { feedback: { changed: false } }
+      if (save.clandestineEntry) {
+        const before = inventorySnapshot(save)
+        const now = await activeTime()
+        const previousReceipt = save.lastSummary?.id
+        if (await advanceActive(save, now)) {
+          await writeSave(save, before)
+          if (save.lastSummary?.id !== previousReceipt) return { feedback: { changed: true, summary: save.lastSummary ?? undefined } }
+        }
+        if (command.name === 'activeBotPlan') {
+          const game = save.game
+          const active = game?.clandestine
+          if (!game || !active || game.id !== command.id || game.moves.length !== command.ply ||
+              game.pos.turn === game.me || active.botMove) return { feedback: { changed: false } }
+          const move = command.move
+          const legal = move && engine.legal(game.pos).some(candidate => candidate.from === move.from && candidate.to === move.to &&
+            candidate.promo === (move.promo ?? null))
+          if (!move || !legal) {
+            const match = await db.clandestineMatches.get(game.id)
+            if (!match) return { feedback: { changed: false } }
+            await voidActive(save, match, now)
+          } else {
+            active.botMove = { from: move.from, to: move.to, promo: move.promo ?? null }
+            await advanceActive(save, now)
+          }
+          await writeSave(save, before)
+          return { feedback: { changed: true, summary: save.lastSummary?.id !== previousReceipt ? save.lastSummary ?? undefined : undefined } }
+        }
+        if (command.name === 'clandestineActiveCheckIn') {
+          const match = await db.clandestineMatches.get(command.id)
+          if (save.clandestineEntry !== command.id || !match?.fighter || !canCheckIn(match, now)) {
+            return { feedback: { changed: false, message: 'La confirmation de présence est fermée.' } }
+          }
+          if (match.fighter.checkInAt !== undefined) return { feedback: { changed: false } }
+          match.fighter.checkInAt = now
+          await db.clandestineMatches.put(match)
+          return { feedback: { changed: true, audio: 'tap' as const } }
+        }
+        if (command.name === 'start') return { feedback: { changed: false, message: 'Une clandestine est réservée. Le solo est verrouillé.' } }
+        if (!save.game && await reservedMutation(save.clandestineEntry!, command)) {
+          return { feedback: { changed: false, message: 'Cette composition est réservée pour ta clandestine.' } }
+        }
+      }
+      if (command.name === 'activeBotPlan' || command.name === 'clandestineActiveCheckIn') return { feedback: { changed: false } }
       const { game } = save
       const gameAction = command.name === 'ready' || command.name === 'resign' || command.name === 'move' || command.name === 'timeout'
       if (gameAction && (!game || command.id !== game.id || command.ply !== game.moves.length)) return { feedback: { changed: false } }
-      const now = Date.now()
-      const end = game && timedOut(game, now)
+      const now = game?.clandestine ? await activeTime() : Date.now()
+      const end = game && !game.clandestine && timedOut(game, now)
       if (command.name === 'timeout' && !end) return { feedback: { changed: false } }
       const previous = new Map(save.pieces.map(piece => [piece.id, { ...piece }]))
       if (game && end) {
@@ -344,7 +418,7 @@ export async function commit(command: Command): Promise<Feedback> {
         return { feedback }
       }
       // A timed move must not wait for an unrelated clandestine simulation to complete.
-      if (gameAction && game && (game.clocks.w || game.clocks.b)) {
+      if (gameAction && game && (game.clandestine || game.clocks.w || game.clocks.b)) {
         const feedback = await applyCommand(save, command, now)
         if (feedback.changed) await writeSave(save, previous)
         return { feedback }
@@ -362,6 +436,7 @@ export async function commit(command: Command): Promise<Feedback> {
       let feedback: Feedback
       switch (command.name) {
         case 'syncMarket': feedback = { changed: marketChanged }; break
+        case 'clandestineActiveRegister': feedback = await registerActive(save, command, time); break
         case 'clandestineBet': feedback = await clandestine.applyBet(save, command, time); break
         default: feedback = await applyCommand(save, command, now)
       }
@@ -428,6 +503,7 @@ async function applyCommand(save: Save, command: Command, now: number): Promise<
     if (game.intro) return unchanged
     if (command.name === 'resign') return finishMatch(save, game, 'loss', 'Abandon', now)
     if (command.name === 'move') {
+      if (game.clandestine && command.by === 'bot') return unchanged
       if ((command.by === 'player') !== (game.me === game.pos.turn)) return unchanged
       const preexistingEnd = finished(game)
       if (preexistingEnd) return finishMatch(save, game, ...preexistingEnd, now)
@@ -598,4 +674,164 @@ async function applyCommand(save: Save, command: Command, now: number): Promise<
     default:
       return unchanged
   }
+}
+
+function inventorySnapshot(save: Save) {
+  return new Map(save.pieces.map(piece => [piece.id, { ...piece }]))
+}
+
+async function activeTime() {
+  const schedule = await db.clandestineScheduler.get(KEY)
+  const time = Math.max(Date.now(), schedule?.observedAt ?? 0)
+  if (schedule && time !== schedule.observedAt) await db.clandestineScheduler.update(KEY, { observedAt: time })
+  return time
+}
+
+async function displaceHidden(match: ClandestineMatch, now: number, endedAt?: number, registered = false) {
+  const { changed, removed } = replanHidden(await db.clandestineMatches.toArray(), match, now, endedAt, registered)
+  if (changed.length) await db.clandestineMatches.bulkPut(changed)
+  if (removed.length) await db.clandestineMatches.bulkDelete(removed)
+  const schedule = await db.clandestineScheduler.get(KEY)
+  if (!schedule) return
+  const gap = MAX_CLANDESTINE_GAP_MS
+  const horizonEnd = (schedule.lastGeneratedDay + 1) * CLANDESTINE_DAY
+  const last = Math.max(match.startAt, endedAt ?? 0, ...changed.map(record => record.startAt))
+  if (last < horizonEnd && last + gap >= horizonEnd && last + gap > schedule.nextEligibleStartAt) {
+    await db.clandestineScheduler.update(KEY, { nextEligibleStartAt: last + gap })
+  }
+}
+
+async function registerActive(save: Save, command: Extract<Command, { name: 'clandestineActiveRegister' }>, now: number): Promise<Feedback> {
+  const { id, minutes } = command
+  if (!id || !Number.isInteger(minutes) || minutes < 10 || minutes > 25) return { changed: false, message: 'Choisis un départ dans 10 à 25 minutes.' }
+  if (await db.clandestineMatches.get(id) || await db.receipts.get(id)) return { changed: false }
+  const schedule = await db.clandestineScheduler.get(KEY)
+  const records = await db.clandestineMatches.toArray()
+  const reason = activeBlock(save, now, schedule?.activeCooldownUntil ?? 0, records.some(match => isProtectedPassive(match, now)))
+  if (reason) return { changed: false, message: reason }
+  const match = createActiveMatch(save, id, now, minutes, crypto.getRandomValues(new Uint32Array(8)))
+  advanceClandestineMarket(match, now)
+  save.clandestineEntry = id
+  save.activeRegistrationDay = Math.floor(now / CLANDESTINE_DAY)
+  await displaceHidden(match, now, undefined, true)
+  await db.clandestineMatches.add(match)
+  return { changed: true, audio: 'tap' }
+}
+
+async function reservedMutation(id: string, command: Command) {
+  const match = await db.clandestineMatches.get(id)
+  const fighter = match?.fighter
+  if (!fighter) return false
+  if (['start', 'preset', 'slot', 'equipKing', 'equipTile'].includes(command.name)) return true
+  const pieceId = command.name === 'sell' ? command.id : command.name === 'marketList' ? command.pieceId : undefined
+  return pieceId !== undefined && (pieceId === fighter.kingId || Object.values(fighter.lineup).includes(pieceId))
+}
+
+async function closeActive(save: Save, match: ClandestineMatch, outcome: 'w' | 'b' | 'draw' | 'void', reason: string, end: number, now: number) {
+  match.result = { outcome, reason }
+  match.phase = 'settled'
+  delete save.clandestineEntry
+  await db.clandestineMatches.put(match)
+  const schedule = await db.clandestineScheduler.get(KEY)
+  if (schedule && outcome !== 'void') {
+    applyActiveCooldown(schedule, match, end)
+    await db.clandestineScheduler.put(schedule, KEY)
+  }
+  await displaceHidden(match, now, end)
+}
+
+async function receiptWithoutGame(save: Save, match: ClandestineMatch, why: string, at: number, forfeit: boolean) {
+  const fighter = match.fighter!
+  const { bot } = activeOpponent(fighter.elo)
+  const previous = save.elo
+  if (forfeit) {
+    save.elo = eloAfter(previous, bot, 'loss', save.stats.games)
+    save.stats.games++
+    save.stats.losses++
+  }
+  const summary: Summary = {
+    id: match.id, kind: 'clandestineActive', date: at, result: 'loss', why, bot: bot.name, elo: bot.elo,
+    eloBefore: previous, eloAfter: save.elo, dElo: save.elo - previous, me: fighter.side, special: false,
+    moves: 0, notation: [], capGain: 0, winGain: 0, clandestineFees: forfeit ? marketFees(match) : 0, coll: 0,
+    collGain: 0, malus: 0, malusLoss: 0, plastic: 0, penalty: 0, total: 0, replace: 0, net: 0,
+    captures: [], lost: [], consumed: 0, gained: [], reserveNow: reserve(save).length,
+  }
+  const { id, date, elo, dElo, net, result, kind } = summary
+  save.history = [{ id, date, bot: bot.name, elo, dElo, net, result, why, kind }, ...save.history].slice(0, CONFIG.historyLimit)
+  save.lastSummary = summary
+  await persistReceipt(save, summary, at)
+}
+
+async function voidActive(save: Save, match: ClandestineMatch, now: number) {
+  const active = save.game?.clandestine
+  if (active && save.game?.id === match.id) {
+    const restored = new Map(active.inventory.map(piece => [piece.id, piece]))
+    save.pieces = [...save.pieces.filter(piece => !restored.has(piece.id)), ...restored.values()]
+    save.boardTiles = active.tiles
+    save.game = null
+  }
+  delete save.activeRegistrationDay
+  settleClandestineMarket(match, 'void', ACTIVE_INCIDENT, now)
+  await closeActive(save, match, 'void', ACTIVE_INCIDENT, now, now)
+  await receiptWithoutGame(save, match, ACTIVE_INCIDENT, now, false)
+}
+
+async function advanceActive(save: Save, now: number) {
+  const match = save.clandestineEntry && await db.clandestineMatches.get(save.clandestineEntry)
+  if (!match || !match.fighter || match.phase === 'settled') return false
+  const fighter = match.fighter
+  let changed = false
+  if (match.phase === 'open' && advanceClandestineMarket(match, now)) {
+    await db.clandestineMatches.put(match)
+    changed = true
+  }
+  if (match.phase === 'locked' && fighter.checkInAt === undefined) {
+    const at = match.betCloseAt
+    const outcome = activeOutcome(fighter.side, 'loss')
+    settleClandestineMarket(match, outcome, FORFEIT_REASON, at)
+    await closeActive(save, match, outcome, FORFEIT_REASON, at, now)
+    await receiptWithoutGame(save, match, FORFEIT_REASON, at, true)
+    return true
+  }
+  if (match.phase === 'locked' && now >= match.startAt) {
+    const lineup = validLineup(save)
+    if (save.game || Object.keys(fighter.lineup).length !== 15 ||
+        Object.entries(fighter.lineup).some(([square, id]) => lineup[square] !== id) ||
+        equippedKing(save)?.id !== fighter.kingId) {
+      await voidActive(save, match, now)
+      return true
+    }
+    const { bot } = activeOpponent(fighter.elo)
+    save.game = beginMatch(save, match.id, match.startAt, seededRandom(match.appearanceSeed ?? match.sportSeed), {
+      side: fighter.side, bot, seed: match.sportSeed, fees: marketFees(match), theme: fighter.theme,
+    })
+    match.phase = 'live'
+    await db.clandestineMatches.put(match)
+    changed = true
+  }
+  const game = save.game
+  if (match.phase !== 'live' || !game?.clandestine || game.id !== match.id) return changed
+  const active = game.clandestine
+  const deadline = hourglassDeadline(active.hourglass)
+  const botTurn = game.pos.turn !== game.me
+  const botDue = botTurn ? activeBotDue(game) : undefined
+  if (now >= deadline && (!botTurn || botDue! >= deadline)) {
+    const end = timedOut(game, deadline)
+    if (!end) throw new Error('Échéance clandestine incohérente.')
+    await recordMatch(save, game, ...end, deadline)
+    return true
+  }
+  if (botDue !== undefined && now >= botDue && active.botMove) {
+    const played = playMove(save, game, active.botMove, botDue)
+    if (!played) {
+      await voidActive(save, match, now)
+    } else if (played.end) {
+      await recordMatch(save, game, ...played.end, botDue)
+    } else {
+      const elapsed = timedOut(game, now)
+      if (elapsed) await recordMatch(save, game, ...elapsed, hourglassDeadline(active.hourglass))
+    }
+    return true
+  }
+  return changed
 }

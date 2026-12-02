@@ -42,7 +42,7 @@ export function Play() {
             {i === 0 || i === 3 ? <Price className={i === 3 ? 'neg' : ''}>{signed(i === 0 ? bot.reward : -bot.reward)}</Price> : <b className="num muted">—</b>}
           </div>)}
         </div>
-        <button className="btn ink block mt-4" onClick={() => go('prep')}>Préparer l’armée</button>
+        <button className="btn ink block mt-4" disabled={!!save.clandestineEntry} onClick={() => go('prep')}>{save.clandestineEntry ? 'Solo verrouillé · clandestine réservée' : 'Préparer l’armée'}</button>
         <p className="hint">{placing > 0 && <>Parties de placement · encore {placing}, les variations d’Elo comptent double. </>}Les primes de capture s’ajoutent quel que soit le résultat.</p>
       </div>
     </div>
@@ -55,7 +55,7 @@ const presets: [Preset, string, string][] = [
   ['valuable', 'Valeur maximale', 'Pièces les plus chères'],
 ]
 
-export function Prep() {
+export function Prep({ clandestineBack }: { clandestineBack?: () => void } = {}) {
   const { save, busy, run, go, clearError } = useApp()
   const [matchId] = useState(randomId)
   const [selected, select] = useState<string | null>(null)
@@ -75,8 +75,8 @@ export function Prep() {
   const slot = SLOTS.find(([square]) => selected === square)
 
   return <>
-    <Header back="play">
-      <div className="kicker">contre {bot.name} · {bot.elo} Elo</div>
+    <Header back={clandestineBack ?? "play"}>
+      <div className="kicker">{clandestineBack ? 'Clandestine active' : <>contre {bot.name} · {bot.elo} Elo</>}</div>
       <h1 className="title mt-1">Composition</h1>
     </Header>
     <div className="desktop-split prep-layout">
@@ -107,7 +107,7 @@ export function Prep() {
         <button type="button" className="btn line block prep-tiles" onClick={() => { clearError(); editTiles(true) }}>
           Placer les dalles <span className="num muted">{Object.keys(save.boardTiles.equipped).length} / 32</span>
         </button>
-        <TimerEquipment />
+        {!clandestineBack && <TimerEquipment />}
         <div className="prep-sum">
           <div><div className="kicker">Engagées</div><b className="num">{deployed.length}<small> / 15</small></b></div>
           <div><div className="kicker">Valeur exposée</div><b className={deployed.length || king ? 'num risk' : 'num'}>{inventoryValue(deployed) + (king ? cost('k', king.variant) : 0)}</b></div>
@@ -131,7 +131,7 @@ export function Prep() {
         {plastic > 0 && <div className="engaged-rare"><PieceArt type="p" variant="plastique" /><span>{plastic} {plastic === 1 ? 'pièce' : 'pièces'} en plastique · gains <b className="neg">{malusText(plasticPercent(plastic))}</b></span></div>}
         <p className="hint">Ta couleur est tirée au sort au lancement. Toute pièce capturée est perdue définitivement.</p>
         <div className="prep-dock-space h-24" />
-        <div className="dock"><div className="in"><button className="btn ink block" disabled={busy} onClick={() => void run({ name: 'start', id: matchId })}>Commencer la partie</button></div></div>
+        <div className="dock"><div className="in"><button className="btn ink block" disabled={busy || !!save.clandestineEntry} onClick={clandestineBack ?? (() => void run({ name: 'start', id: matchId }))}>{clandestineBack ? 'Valider la composition' : save.clandestineEntry ? 'Solo verrouillé' : 'Commencer la partie'}</button></div></div>
       </div>
     </div>
     {slot && slot[1] !== 'k' && <SlotView square={slot[0]} type={slot[1]} close={() => select(null)} shop={() => go('shop', 'atelier')} />}

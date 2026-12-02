@@ -2,6 +2,7 @@ import type { Color, Move, PieceType, Position, Promotion } from '../chess/engin
 import type { BoardCollection, BoardTheme } from './boardThemes'
 import type { MatchTiles, TileCollection, TilePlacement, TileResult } from './boardTiles'
 import type { Bot, KingVariant, Result, Variant } from './config'
+import type { Hourglass } from './hourglass'
 import type { MarketState } from './marketplace'
 import type { EquipmentCollection, IncrementInstance, MatchClocks, TimerInstance, TimerReceipt } from './timers'
 
@@ -41,6 +42,14 @@ export interface Game {
   special: boolean
   intro: boolean
   clocks: MatchClocks
+  clandestine?: {
+    seed: number
+    fees: number
+    hourglass: Hourglass
+    botMove?: Pick<Move, 'from' | 'to' | 'promo'>
+    inventory: Piece[]
+    tiles: TileCollection
+  }
   moves: string[]
   reps: Record<string, number>
   captures: Marker[]
@@ -70,6 +79,7 @@ export interface History {
   why: string
   net: number
   dElo: number
+  kind?: 'clandestineActive'
 }
 export interface Summary extends History {
   id: string
@@ -81,6 +91,7 @@ export interface Summary extends History {
   eloAfter: number
   capGain: number
   winGain: number
+  clandestineFees?: number
   coll: number
   collGain: number
   malus: number
@@ -119,6 +130,8 @@ export interface Profile {
   lastSummary: Summary | null
   elo: number
   eloPeak: number
+  clandestineEntry?: string
+  activeRegistrationDay?: number
   seed: number
   merchantBought: { visit: number | null; idx: number[] }
   merchantSeenVisit?: number

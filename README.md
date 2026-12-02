@@ -1,6 +1,6 @@
 # Bizave Chess
 
-Jeu d’échecs solo contre l’Automate v3, calibré de 400 à 2000 Elo. Compose ton armée, collectionne des finitions et équipe ton échiquier. Tu peux ajouter un chronomètre et un incrément en solo, ou suivre et miser sur les parties clandestines simulées.
+Jeu d’échecs solo contre l’Automate v3, calibré de 400 à 2000 Elo. Compose ton armée, collectionne des finitions et équipe ton échiquier. Tu peux ajouter un chronomètre et un incrément en solo, ou suivre et miser en jetons virtuels sur les clandestines passives. Dès 1 000 Elo, tu peux aussi réserver une clandestine active par jour et affronter l’Automate avec un sablier de cinq minutes par camp.
 
 Récupère entre 100 et 1 000 jetons avec le bonus journalier. Tes chances de gros gains augmentent jusqu’au cinquième jour de connexion consécutif. Bats un Automate au roi décoré pour récupérer sa finition.
 

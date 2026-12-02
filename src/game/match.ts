@@ -1,9 +1,12 @@
-import engine, { type Position, type Promotion } from '../chess/engine'
+import { thinkingDelay } from '../chess/automate'
+import engine, { type Color, type Position, type Promotion } from '../chess/engine'
 import { captureSquare, moveMarker } from '../chess/moveSquares'
+import type { BoardTheme } from './boardThemes'
 import { rollBotAppearance } from './botAppearance'
 import { applyTileCapture, matchTiles } from './boardTiles'
 import { BACK_RANK, collectionRate, CONFIG, cost, eloAfter, isCollection, kingPrize, matchBot, plasticPercent, SLOTS, type Result } from './config'
-import { captureValue, equippedKing, newPiece, plasticLoss, reserve } from './economy'
+import { createHourglass, hourglassDeadline, switchHourglass } from './hourglass'
+import { captureValue, seededRandom, equippedKing, newPiece, plasticLoss, reserve } from './economy'
 import type { Game, Lineup, Piece, Preset, Save, Summary } from './model'
 import { completeClockTurn, emptyClocks, engageTimer, settleTimer, startClock, stopClocks, TIMEOUT_REASON, timedOutSide } from './timers'
 
@@ -36,8 +39,8 @@ export function validLineup(save: Save): Lineup {
   return lineup
 }
 
-export function beginMatch(save: Save, id: string, now: number, random = Math.random): Game {
-  const me = random() < .5 ? 'w' : 'b'
+export function beginMatch(save: Save, id: string, now: number, random = Math.random, active?: { side: Color; bot: Game['bot']; seed: number; fees: number; theme: BoardTheme }): Game {
+  const me = active?.side ?? (random() < .5 ? 'w' : 'b')
   const foe = me === 'w' ? 'b' : 'w'
   const b: Position['b'] = Array(128).fill(null)
   const myBack = me === 'w' ? 0 : 7
@@ -49,13 +52,18 @@ export function beginMatch(save: Save, id: string, now: number, random = Math.ra
   const appearance = rollBotAppearance(b, foe, random)
   const king = equippedKing(save)
   const clocks = emptyClocks()
-  clocks[me] = engageTimer(save)
+  if (!active) clocks[me] = engageTimer(save)
   const game: Game = {
-    id, me, special: appearance.special, startedAt: now, bot: matchBot(save.elo), intro: true, clocks, boardTheme: save.boardCollection.equipped,
+    id, me, special: appearance.special, startedAt: now, bot: active?.bot ?? matchBot(save.elo), intro: !active, clocks, boardTheme: active?.theme ?? save.boardCollection.equipped,
     tiles: matchTiles(save.boardTiles, me), botBoardTheme: appearance.theme, botTiles: appearance.tiles,
     pos: { b, turn: 'w', castle: { K: false, Q: false, k: false, q: false }, ep: -1, half: 0, full: 1, kings: { w: 4, b: 116 } },
     ids: Array(128).fill(null), fv: appearance.variants, moves: [], reps: {},
     captures: [], lost: [], consumed: 0, transformedValue: 0, last: null, engaged: 0, plastic: 0, coll: 0,
+  }
+  if (active) {
+    const ids = new Set([...Object.values(validLineup(save)), king?.id])
+    game.clandestine = { seed: active.seed, fees: active.fees, hourglass: createHourglass(now),
+      inventory: structuredClone(save.pieces.filter(piece => ids.has(piece.id))), tiles: structuredClone(save.boardTiles) }
   }
   if (king) {
     game.kingFinish = { id: king.id, variant: king.variant, streak: king.kingStreak ?? 0 }
@@ -153,8 +161,13 @@ export function playMove(save: Save, game: Game, requested: { from: number; to: 
   const key = engine.key(pos)
   game.reps[key] = (game.reps[key] ?? 0) + 1
   const end = finished(game)
-  completeClockTurn(game.clocks, side, now)
-  if (!end) startClock(game.clocks, pos.turn, now)
+  if (game.clandestine) {
+    game.clandestine.hourglass = switchHourglass(game.clandestine.hourglass, now)
+    delete game.clandestine.botMove
+  } else {
+    completeClockTurn(game.clocks, side, now)
+    if (!end) startClock(game.clocks, pos.turn, now)
+  }
   return { notation, capture: !!move.captured, mine, end }
 }
 
@@ -171,20 +184,30 @@ export function finished(game: Game): [Result, string] | undefined {
 
 export function timedOut(game: Game, now: number): [Result, string] | undefined {
   if (game.intro) return
-  const side = timedOutSide(game.clocks, game.pos.turn, now)
+  const hourglass = game.clandestine?.hourglass
+  const side = hourglass ? (now >= hourglassDeadline(hourglass) ? hourglass.side : undefined)
+    : timedOutSide(game.clocks, game.pos.turn, now)
   if (side) return [side === game.me ? 'loss' : 'win', TIMEOUT_REASON]
 }
+
+export const botTurnSeed = (game: Game) => (game.clandestine!.seed + Math.imul(game.moves.length + 1, 0x9e3779b9)) >>> 0
+
+export function activeBotDue(game: Game) {
+  return game.clandestine!.hourglass.since + thinkingDelay(structuredClone(game.pos), seededRandom(botTurnSeed(game) ^ 0x2c1b3c6d))
+}
+
+export const abandonmentPenalty = (game: Game) => game.clandestine ? Math.ceil(game.clandestine.fees / 2) : game.bot.reward
 
 export function settleMatch(save: Save, game: Game, result: Result, why: string, now: number): Summary {
   stopClocks(game.clocks, now)
   const capGain = captureValue(game)
-  const winGain = result === 'win' ? game.bot.reward : 0
+  const winGain = result === 'win' ? game.clandestine?.fees ?? game.bot.reward : 0
   const base = capGain + winGain
   const resigned = why === 'Abandon'
   const coll = resigned ? 0 : liveCollection(game, save.pieces)
   const collGain = Math.round(base * coll / 100)
   const malusLoss = plasticLoss(base, game.plastic)
-  const penalty = resigned ? game.bot.reward : 0
+  const penalty = resigned ? abandonmentPenalty(game) : 0
   const tiles = game.tiles && {
     bonuses: game.tiles.bonuses, penalties: game.tiles.penalties, destroyed: game.tiles.destroyed, lostValue: game.tiles.lostValue,
   }
@@ -221,6 +244,7 @@ export function settleMatch(save: Save, game: Game, result: Result, why: string,
   for (const piece of save.pieces) {
     if (piece.status === 'engaged') piece.status = 'reserve'
   }
+  if (game.clandestine && !Number.isSafeInteger(save.coins + total)) throw new Error('Solde clandestin hors capacité.')
   save.coins += total
   const stats = save.stats
   stats.games++
@@ -243,6 +267,10 @@ export function settleMatch(save: Save, game: Game, result: Result, why: string,
   save.lineup = validLineup(save)
   save.lastSummary = summary
   const { id, date, bot, elo, dElo, net } = summary
-  save.history = [{ id, date, bot, elo, dElo, net, result, why }, ...save.history].slice(0, CONFIG.historyLimit)
+  if (game.clandestine) {
+    summary.kind = 'clandestineActive'
+    summary.clandestineFees = game.clandestine.fees
+  }
+  save.history = [{ id, date, bot, elo, dElo, net, result, why, kind: summary.kind }, ...save.history].slice(0, CONFIG.historyLimit)
   return summary
 }

@@ -1,9 +1,12 @@
 import type { Color, Move } from '../chess/engine'
+import type { BoardTheme } from './boardThemes'
+import type { Lineup } from './model'
 import { seededRandom } from './economy'
 
 export const CLANDESTINE_DAY = 86_400_000
 export const CLANDESTINE_NOTICE = 25 * 60_000
 export const CLANDESTINE_BET_LEAD = 2 * 60_000
+export const MAX_CLANDESTINE_GAP_MS = 60 * 60_000
 export const CLANDESTINE_MIN_MOVE_MS = 500
 export const SPORT_VERSION = 3
 export const isObsoleteSport = (version?: number) => (version ?? 0) < SPORT_VERSION
@@ -23,7 +26,8 @@ export type ClandestineRecap = {
   side: Color; stake: number; gross: bigint; fee: bigint; net: bigint; delta: bigint;
   outcome: SportOutcome | 'void'; reason: string; refunded: boolean; settledAt: number
 }
-export type ClandestineMatch = SportJob & {
+export type ActiveFighter = { side: Color; elo: number; lineup: Lineup; kingId?: number; theme: BoardTheme; checkInAt?: number }
+type ClandestineMarketMatch = SportJob & {
   rulesVersion: 1; tier: number; revealAt: number; betCloseAt: number; startAt: number;
   appearanceSeed?: number;
   phase: 'hidden' | 'open' | 'locked' | 'live' | 'settled';
@@ -32,11 +36,14 @@ export type ClandestineMatch = SportJob & {
   player?: PlayerBet; viewedDetails?: boolean; frozen?: FrozenMarket; pendingMoves?: TimedMove[]; timeline?: Timeline; failed?: boolean;
   result?: { outcome: SportOutcome | 'void'; reason: string }; recap?: ClandestineRecap;
 }
-export type ClandestineSchedule = { lastGeneratedDay: number; nextEligibleStartAt: number; observedAt: number }
+export type ClandestinePassiveMatch = ClandestineMarketMatch & { kind?: 'passive'; fighter?: undefined }
+export type ClandestineActiveMatch = ClandestineMarketMatch & { kind: 'active'; fighter: ActiveFighter }
+export type ClandestineMatch = ClandestinePassiveMatch | ClandestineActiveMatch
+export type ClandestineSchedule = { lastGeneratedDay: number; nextEligibleStartAt: number; observedAt: number; activeCooldownUntil?: number; activeCooldownMatchId?: string }
 export type PublicClandestineMatch = {
   id: string; tier: number; startAt: number; betCloseAt: number;
   phase: 'open' | 'locked' | 'live' | 'settled'; totals: MarketTotals;
-  liveUntil?: number;
+  liveUntil?: number; fighter?: Pick<ActiveFighter, 'side' | 'elo' | 'checkInAt'>; fees?: number; bettors?: number;
   player?: Pick<PlayerBet, 'side' | 'stake'>; recap?: ClandestineRecap; result?: ClandestineMatch['result'];
 }
 
@@ -49,22 +56,24 @@ function weightedIndex(random: () => number, weights: readonly number[]) {
   return weights.findIndex(weight => (roll -= weight) < 0)
 }
 
+export const drawClandestineGapMs = (random: () => number) => 1000 * randomInt(random, 2700, 3600)
+
 export function planClandestineDay(day: number, nextEligibleStartAt: number, random: () => number) {
   const start = day * CLANDESTINE_DAY / 1000
   const finish = start + CLANDESTINE_DAY / 1000
   const earliest = Math.max(start, Math.ceil(nextEligibleStartAt / 1000))
   const count = 3 + weightedIndex(random, [5, 10, 20, 30, 20, 10, 5])
   let minimum = 0
-  const offsets = Array.from({ length: count }, (_, index) => index === 0 ? 0 : minimum += randomInt(random, 2700, 3600))
+  const offsets = Array.from({ length: count }, (_, index) => index === 0 ? 0 : minimum += drawClandestineGapMs(random) / 1000)
   const margin = finish - 1 - earliest - minimum
   if (margin < 0) throw new Error('Journée clandestine impossible à planifier.')
   const slack = Array.from({ length: count }, () => randomInt(random, 0, margin)).sort((a, b) => a - b)
   const starts = offsets.map((offset, index) => (earliest + offset + slack[index]) * 1000)
-  const next = starts[starts.length - 1] + 1000 * randomInt(random, 2700, 3600)
+  const next = starts[starts.length - 1] + drawClandestineGapMs(random)
   return { starts, nextEligibleStartAt: next >= finish * 1000 ? next : 0 }
 }
 
-export function createClandestineMatch(startAt: number, id: string, seeds: Uint32Array): ClandestineMatch {
+export function createClandestineMatch(startAt: number, id: string, seeds: Uint32Array): ClandestinePassiveMatch {
   const [scheduleSeed, fightersSeed, appearanceSeed, trafficSeed, botSeed, sportSeed, timingSeed, tieSeed] = seeds
   const schedule = seededRandom(scheduleSeed)
   const fighters = seededRandom(fightersSeed)
@@ -73,7 +82,7 @@ export function createClandestineMatch(startAt: number, id: string, seeds: Uint3
   const [min, max] = CLANDESTINE_TIERS[tier]
   const [low, high] = [[10, 20], [21, 35], [36, 55], [56, 80], [81, 100]][weightedIndex(traffic, [15, 25, 30, 20, 10])]
   return {
-    id, tier, appearanceSeed, elo: { w: randomInt(fighters, min, max), b: randomInt(fighters, min, max) },
+    id, kind: 'passive', tier, appearanceSeed, elo: { w: randomInt(fighters, min, max), b: randomInt(fighters, min, max) },
     startAt, revealAt: startAt - 1000 * randomInt(schedule, 600, 1500), betCloseAt: startAt - CLANDESTINE_BET_LEAD,
     botSeed, tieSeed, sportSeed, timingSeed, sportVersion: SPORT_VERSION, rulesVersion: 1, phase: 'hidden',
     botCount: randomInt(traffic, low, high), traffic: randomInt(traffic, 0, 3),
@@ -182,7 +191,7 @@ export function feeCalculator(eloSum: number, pool: bigint) {
   }
 }
 
-export function settleClandestine(match: ClandestineMatch, outcome: SportOutcome | 'void', reason: string, settledAt: number) {
+export function settleClandestineMarket(match: ClandestineMatch, outcome: SportOutcome | 'void', reason: string, settledAt: number) {
   const market = match.frozen
   if (!market) throw new Error('Cagnotte clandestine non clôturée.')
   const player = match.player
@@ -221,10 +230,26 @@ export function settleClandestine(match: ClandestineMatch, outcome: SportOutcome
     totalNet += position.gross - position.stake - position.fee
   }
   if (moneyIn !== pool || moneyOut !== pool || totalNet !== -fees) throw new Error('Cagnotte clandestine incohérente.')
-  if (!human || !player) return undefined
+  if (!human || !player) return { fees, refunded }
   const { gross, fee } = human
-  return { side: player.side, stake: player.stake, gross, fee, net: gross - human.stake - fee,
-    delta: gross - fee, outcome, reason, refunded, settledAt } satisfies ClandestineRecap
+  return { fees, refunded, recap: { side: player.side, stake: player.stake, gross, fee, net: gross - human.stake - fee,
+    delta: gross - fee, outcome, reason, refunded, settledAt } satisfies ClandestineRecap }
+}
+
+export function settleClandestine(...args: Parameters<typeof settleClandestineMarket>) {
+  return settleClandestineMarket(...args).recap
+}
+
+export function marketFees(match: ClandestineMatch) {
+  const calc = !match.frozen && feeCalculator(match.elo.w + match.elo.b, match.totals.w + match.totals.b)
+  const fees = match.frozen?.botFees ?? match.events.map(([, , , stake]) => calc ? calc(stake) : 0n)
+  return safeFees(fees.reduce((total, fee) => total + fee, 0n))
+}
+
+export function safeFees(fees: bigint) {
+  const amount = Number(fees)
+  if (!Number.isSafeInteger(amount) || amount < 0) throw new Error('Frais clandestins hors capacité.')
+  return amount
 }
 
 export function publicClandestineMatch(match: ClandestineMatch): PublicClandestineMatch | undefined {
@@ -232,7 +257,8 @@ export function publicClandestineMatch(match: ClandestineMatch): PublicClandesti
   if (match.phase === 'hidden' || (match.phase === 'settled' && !hasClandestineAudience(match))) return undefined
   const { id, tier, startAt, betCloseAt, phase, totals, player, recap, result } = match
   return { id, tier, startAt, betCloseAt, phase, totals, player: player && { side: player.side, stake: player.stake }, recap, result,
-    ...(phase === 'live' && { liveUntil: clandestineLiveUntil(match) }) }
+    ...(match.fighter && { fighter: { side: match.fighter.side, elo: match.fighter.elo, checkInAt: match.fighter.checkInAt }, fees: match.result?.outcome === 'void' ? 0 : marketFees(match), bettors: match.events.length }),
+    ...(phase === 'live' && !match.fighter && { liveUntil: clandestineLiveUntil(match) }) }
 }
 
 export function clandestineLiveUntil(match: ClandestineMatch) {
@@ -242,7 +268,7 @@ export function clandestineLiveUntil(match: ClandestineMatch) {
 }
 
 export function hasClandestineAudience(match: ClandestineMatch) {
-  return !!(match.player || match.recap || match.viewedDetails)
+  return !!(match.fighter || match.player || match.recap || match.viewedDetails)
 }
 
 export function releasedMoveCount(moves: TimedMove[], elapsed: number) {

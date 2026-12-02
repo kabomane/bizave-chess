@@ -3,7 +3,7 @@ import type { Save, Settings } from '../game/model'
 import type { Command, Feedback } from '../storage/database'
 import { Icon, Price, balance } from './primitives'
 
-export type Screen = 'home' | 'play' | 'prep' | 'army' | 'shop' | 'profile' | 'summary' | 'clandestine'
+export type Screen = 'home' | 'play' | 'prep' | 'army' | 'shop' | 'profile' | 'summary' | 'clandestine' | 'clandestineArmy'
 export type ShopTab = 'atelier' | 'marchand' | 'revente' | 'marketplace' | 'annonces' | 'echiquiers' | 'dalles' | 'chronometres'
 
 export interface AppContext {
@@ -33,10 +33,10 @@ export function useApp() {
   return app
 }
 
-export function Header({ children, back }: { children: ReactNode; back?: Screen }) {
+export function Header({ children, back }: { children: ReactNode; back?: Screen | (() => void) }) {
   const { coinBalance, go } = useApp()
   return <header className="top">
-    {back && <button className="icon-btn -ml-3" type="button" onClick={() => go(back)} aria-label="Retour"><Icon name="back" /></button>}
+    {back && <button className="icon-btn -ml-3" type="button" onClick={() => typeof back === 'function' ? back() : go(back)} aria-label="Retour"><Icon name="back" /></button>}
     <div className="min-w-0 flex-1">{children}</div>
     <button className={`bal num ${coinBalance < 0 ? 'neg' : ''}`} type="button" onClick={() => go('shop')}
       aria-label={'Solde ' + balance(coinBalance) + ' jetons'}>
