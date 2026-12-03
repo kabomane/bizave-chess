@@ -216,7 +216,7 @@ test('les sets reprennent les prix unitaires et le marchand ferme avant le renou
     const start = index * period
     const visit = economy.merchant(profile, start)
     assert.equal(visit.open, true)
-    assert.equal(visit.offers.filter(offer => offer.type !== 'k').length, 4)
+    assert.equal(visit.offers.length, 4)
     closes.add(visit.remaining)
     const closed = economy.merchant(profile, start + visit.remaining)
     assert.equal(closed.open, false)

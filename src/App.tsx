@@ -42,6 +42,7 @@ export function App() {
   const settings = useLiveQuery(() => ready ? readSettings() : undefined, [ready])
   const storedReceipt = useLiveQuery(() => receiptId ? readReceipt(receiptId) : undefined, [receiptId])
   const game = finalPosition ?? save?.game
+  const activeMatchId = game?.id ?? save?.clandestineEntry
   const receipt = receiptId && storedReceipt?.id === receiptId ? storedReceipt :
     (!receiptId || save?.lastSummary?.id === receiptId) ? save?.lastSummary : undefined
 
@@ -105,15 +106,15 @@ export function App() {
   }, [view])
 
   useEffect(() => {
-    if (game) {
-      lastActive.current = game.id
+    if (activeMatchId) {
+      lastActive.current = activeMatchId
     } else if (save?.lastSummary && save.lastSummary.id === lastActive.current) {
       lastActive.current = undefined
       setReceiptId(undefined)
       setReturnScreen('home')
       setScreen('summary')
     }
-  }, [game, save?.lastSummary])
+  }, [activeMatchId, save?.lastSummary])
 
   const merchantStock = save && merchant(save, now)
   const merchantOpen = view === 'shop' && shop === 'marchand'
@@ -144,7 +145,8 @@ export function App() {
   }, [])
 
   const run = useCallback(async (command: Command): Promise<Feedback> => {
-    const automatic = command.name === 'syncMarket' || command.name === 'clandestineWatch' || command.name === 'timeout' || command.name === 'activeBotPlan' ||
+    const automatic = command.name === 'syncMarket' || command.name === 'clandestineWatch' || command.name === 'clandestineActiveCheckIn' ||
+      command.name === 'timeout' || command.name === 'activeBotPlan' ||
       (command.name === 'move' && command.by === 'bot')
     if (!automatic && pending.current) return { changed: false }
     if (!automatic) {

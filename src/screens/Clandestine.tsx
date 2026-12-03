@@ -4,10 +4,12 @@ import type { Color, PieceType } from '../chess/engine'
 import engine from '../chess/engine'
 import { TIER_NAMES, type MarketTotals, type PublicClandestineMatch } from '../game/clandestine'
 import { activeBlock, activeOpponent } from '../game/clandestineActive'
-import { equippedKing } from '../game/economy'
+import { equippedKing, inventoryValue } from '../game/economy'
 import { validLineup } from '../game/match'
+import type { Lineup } from '../game/model'
 import { FILES, NAMES, VARIANTS } from '../game/config'
 import { randomId, readActiveCooldown, readClandestine, readClandestineFrame } from '../storage/database'
+import { ArmyStrip } from '../ui/ArmyStrip'
 import { useApp } from '../ui/context'
 import { pieceMotion } from '../ui/Board'
 import { tileLabel, tileSurface } from '../ui/BoardTile'
@@ -53,31 +55,49 @@ function useClandestineClock(active: boolean) {
 
 export function Clandestine() {
   const matches = useLiveQuery(readClandestine, [])
-  const cooldown = useLiveQuery(readActiveCooldown, [])
-  const { openClandestine, save } = useApp()
-  const now = useClandestineClock(!!matches?.some(match => match.phase !== 'settled') || !!cooldown)
-  const ordered = (matches ?? []).filter(match => displayPhase(match, now) !== 'syncing')
+  const { openClandestine } = useApp()
+  const now = useClandestineClock(!!matches?.some(match => match.phase !== 'settled'))
+  const ordered = (matches ?? [])
+    .filter(match => (!match.fighter || match.phase !== 'settled') && displayPhase(match, now) !== 'syncing')
     .sort((a, b) => phaseOrder[a.phase] - phaseOrder[b.phase] || a.startAt - b.startAt)
-  const active = matches?.find(match => match.id === save.clandestineEntry)
-  const protectedPassive = !!matches?.some(match => !match.fighter && match.phase !== 'settled')
-  const block = activeBlock(save, now, cooldown ?? 0, protectedPassive)
-  const title = 'Parties clandestines'
 
+  if (!ordered.length) return null
+  const title = 'Parties clandestines'
   return <section aria-label={title}>
     <Section title={title} />
     <div className="card clandestine-card">
-      <div className="clandestine-entry clandestine-active-entry">
-        {active ? <button className="btn ink block" type="button" onClick={() => openClandestine(active.id)}>
-          Votre rencontre · <span className="num">{countdown(active.startAt - now)}</span>
-        </button> : <button className="btn ink block" type="button" disabled={!matches || cooldown === undefined || !!block}
-          onClick={() => openClandestine(PREPARE_ACTIVE)}>
-          {block === 'Le délai réglementaire est en cours.' ? <>Disponible dans <span className="num">{countdown((cooldown ?? 0) - now)}</span></>
-            : 'Participer à une clandestine'}
-        </button>}
-        {!active && block && block !== 'Le délai réglementaire est en cours.' && <p className="hint">{block}</p>}
-      </div>
-      {ordered.filter(match => match.id !== active?.id).map(match => <MatchCard key={match.id} match={match} now={now} open={() => openClandestine(match.id)} />)}
+      {ordered.map(match => <MatchCard key={match.id} match={match} now={now} open={() => openClandestine(match.id)} />)}
     </div>
+  </section>
+}
+
+export function ActiveRegistration() {
+  const matches = useLiveQuery(readClandestine, [])
+  const cooldown = useLiveQuery(readActiveCooldown, [])
+  const { openClandestine, save } = useApp()
+  const now = useClandestineClock(true)
+  const id = save.clandestineEntry
+  const reservation = matches?.find(match => match.id === id)
+  const protectedPassive = !!matches?.some(match => !match.fighter && match.phase !== 'settled')
+  const block = id ? undefined : activeBlock(save, now, cooldown ?? 0, protectedPassive)
+  const coolingDown = block === 'Le délai réglementaire est en cours.'
+
+  return <section className="card play-mode" aria-labelledby="play-clandestine">
+    <div className="play-mode-heading">
+      <div>
+        <h2 className="h2" id="play-clandestine">Clandestine</h2>
+        <p>{reservation ? <>Départ dans <span className="num">{countdown(reservation.startAt - now)}</span></>
+          : 'Sablier · 5 min par camp'}</p>
+      </div>
+      <span className="play-mode-icon"><Icon name="clock" /></span>
+    </div>
+    <button className="btn line block" type="button" disabled={!id && (!matches || cooldown === undefined || !!block)}
+      onClick={() => openClandestine(id ?? PREPARE_ACTIVE)}>
+      {id ? 'Ouvrir le salon'
+        : coolingDown ? <>Disponible dans <span className="num">{countdown((cooldown ?? 0) - now)}</span></>
+        : 'Participer à une clandestine'}
+    </button>
+    {block && !coolingDown && <p className="play-mode-status">{block}</p>}
   </section>
 }
 
@@ -88,7 +108,7 @@ function MatchCard({ match, now, open }: { match: PublicClandestineMatch; now: n
     <button type="button" className="row clandestine-row" data-phase={phase} onClick={open}>
       <span className="res"><span><span className="sr-only">Palier </span>{TIER_NAMES[match.tier]}</span></span>
       <span className="grow">
-        <span className="clandestine-label font-medium">{match.fighter && (phase === 'settled' ? 'Clandestine active · ' : 'Votre rencontre · ')}{upcoming ? <>Départ dans <b className="num">{countdown(match.startAt - now)}</b></>
+        <span className="clandestine-label font-medium">{match.fighter && 'Votre rencontre · '}{upcoming ? <>Départ dans <b className="num">{countdown(match.startAt - now)}</b></>
           : phase === 'live' ? 'En direct' : 'Voir le bilan'}</span>
         <span className="s">Total des mises · <span className="num font-semibold">{formatCoins(match.totals.w + match.totals.b)}</span><span className="sr-only"> jetons</span></span>
       </span>
@@ -104,15 +124,16 @@ export function ClandestinePage({ id }: { id: string }) {
   const now = useClandestineClock(!!match && match.phase !== 'settled')
   const heading = useRef<HTMLHeadingElement>(null)
   const { go } = useApp()
-  const back = () => go('home')
+  const preparing = id === PREPARE_ACTIVE
+  const back = () => go(preparing ? 'play' : 'home')
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
 
   return <div className="clandestine-page">
     <header className="top clandestine-page-header">
-      <button className="icon-btn" type="button" onClick={back} aria-label="Retour à l’accueil"><Icon name="back" /></button>
-      <h1 className="title" ref={heading} tabIndex={-1}>{id === PREPARE_ACTIVE || match?.fighter ? 'Clandestine active' : 'Partie clandestine'}</h1>
+      <button className="icon-btn" type="button" onClick={back} aria-label={preparing ? 'Retour à l’écran Jouer' : 'Retour à l’accueil'}><Icon name="back" /></button>
+      <h1 className="title" ref={heading} tabIndex={-1}>{preparing || match?.fighter ? 'Clandestine active' : 'Partie clandestine'}</h1>
     </header>
-    {id === PREPARE_ACTIVE ? <ActivePreparation /> : match?.fighter ? <ActiveLobby key={id} match={match} now={now} close={back} />
+    {preparing ? <ActivePreparation /> : match?.fighter ? <ActiveLobby key={id} match={match} now={now} close={back} />
       : match ? <Meeting key={id} match={match} now={now} close={back} />
       : <p className="empty" role="status">{matches ? 'Cette rencontre est terminée.' : 'Chargement de la rencontre…'}</p>}
   </div>
@@ -124,9 +145,10 @@ function ActivePreparation() {
   const [minutes, setMinutes] = useState(10)
   const { tier, bot } = activeOpponent(save.elo)
   const lineup = validLineup(save)
-  const ids = new Set(Object.values(lineup))
-  const army = save.pieces.filter(piece => ids.has(piece.id))
+  const count = Object.keys(lineup).length
   const king = equippedKing(save)
+  const ids = new Set([...Object.values(lineup), king?.id])
+  const army = save.pieces.filter(piece => ids.has(piece.id))
 
   return <div className="clandestine-panel">
     <div className="clandestine-details">
@@ -134,15 +156,11 @@ function ActivePreparation() {
         <div><p className="kicker">Palier {TIER_NAMES[tier]}</p><p className="clandestine-phase">Contre {bot.name} · {bot.elo} Elo</p></div>
         <div className="clandestine-start"><span className="kicker">Sablier</span><strong>5:00</strong></div>
       </header>
-      <div className="card clandestine-market">
-        <div className="clandestine-pool"><span>Armée engagée</span><strong className="num">{army.length}/15</strong></div>
-        <div className="clandestine-army">
-          {army.map(piece => <PieceArt key={piece.id} type={piece.type} variant={piece.variant} />)}
-          <PieceArt type="k" variant={king?.variant} />
-        </div>
-        <p className="hint">{king ? 'Finition du roi incluse.' : 'Roi standard, sans finition.'}</p>
-        <button className="btn line block" type="button" onClick={() => go('clandestineArmy')}>Modifier ma composition</button>
-      </div>
+      <ArmyStrip title="Armée à engager" action={{ label: 'Modifier', onOpen: () => go('clandestineArmy') }}
+        lineup={lineup} pieces={army} king={king}>
+        <span><b className="num">{count}</b> / 15 à engager</span>
+        <Price>{formatCoins(inventoryValue(army))} exposés</Price>
+      </ArmyStrip>
       <form className="card clandestine-market" onSubmit={async event => {
         event.preventDefault()
         if ((await run({ name: 'clandestineActiveRegister', id, minutes })).changed) openClandestine(id)
@@ -150,40 +168,78 @@ function ActivePreparation() {
         <label className="clandestine-pool" htmlFor="active-departure"><span>Départ dans</span><strong className="num">{minutes} min</strong></label>
         <input id="active-departure" className="clandestine-range" type="range" min={10} max={25} value={minutes}
           onChange={event => setMinutes(Number(event.target.value))} />
-        <p className="hint">Confirme ta présence avant les deux dernières minutes. Les pièces capturées sont perdues.
+        <p className="hint">Ta présence sera confirmée automatiquement si tu es dans le salon pendant les deux dernières minutes. Les pièces capturées sont perdues.
           En cas de victoire, tu remportes les frais des mises. Un abandon en jeu coûte la moitié de ces frais.</p>
-        <button className="btn ink block" type="submit" disabled={busy || army.length !== 15}>Réserver ma rencontre</button>
+        <button className="btn ink block" type="submit" disabled={busy || count !== 15}>Réserver ma rencontre</button>
       </form>
     </div>
   </div>
 }
 
+function ReservedArmy({ lineup, kingId }: { lineup: Lineup; kingId?: number }) {
+  const { save } = useApp()
+  const ids = new Set([...Object.values(lineup), kingId])
+  const army = save.pieces.filter(piece => ids.has(piece.id))
+  const king = army.find(piece => piece.id === kingId)
+
+  return <ArmyStrip title="Armée réservée" lineup={lineup} pieces={army} king={king}>
+    <span><b className="num">{army.length - Number(!!king)}</b> / 15 réservées</span>
+    <Price>{formatCoins(inventoryValue(army))} exposés</Price>
+  </ArmyStrip>
+}
+
 function ActiveLobby({ match, now, close }: { match: PublicClandestineMatch; now: number; close: () => void }) {
   const { run, busy, showReceipt } = useApp()
+  const { id, betCloseAt, startAt } = match
   const fighter = match.fighter!
-  const { bot } = activeOpponent(fighter.elo)
   const present = fighter.checkInAt !== undefined
-  const canJoin = match.phase === 'open' && now < match.betCloseAt
+  const marketOpen = match.phase === 'open'
   const settled = match.phase === 'settled'
+  const gains = !settled || match.result?.outcome === fighter.side ? match.fees ?? 0 : 0
+
+  useEffect(() => {
+    if (present || settled) return
+    let checking = false
+    function checkPresence() {
+      const time = Date.now()
+      if (checking || document.visibilityState !== 'visible' || time < betCloseAt || time >= startAt) return
+      checking = true
+      void run({ name: 'clandestineActiveCheckIn', id }).finally(() => { checking = false })
+    }
+
+    checkPresence()
+    const opening = window.setTimeout(checkPresence, Math.max(0, betCloseAt - Date.now()))
+    const retry = window.setInterval(checkPresence, 1000)
+    document.addEventListener('visibilitychange', checkPresence)
+    window.addEventListener('pageshow', checkPresence)
+    return () => {
+      window.clearTimeout(opening)
+      window.clearInterval(retry)
+      document.removeEventListener('visibilitychange', checkPresence)
+      window.removeEventListener('pageshow', checkPresence)
+    }
+  }, [betCloseAt, id, present, run, settled, startAt])
 
   return <div className="clandestine-panel">
     <div className="clandestine-details">
       <header className="clandestine-match-header">
         <div><p className="kicker">Palier {TIER_NAMES[match.tier]} · Tu joues les {colours[fighter.side]}</p>
-          <p className="clandestine-phase">{settled ? match.result?.reason : canJoin ? 'Mises ouvertes' : 'Mises closes'}</p></div>
+          <p className="clandestine-phase">{settled ? match.result?.reason : now < betCloseAt
+            ? <>Clôture des mises dans <span className="timer">{countdown(match.betCloseAt - now)}</span></>
+            : 'Mises closes'}</p></div>
         {!settled && <div className="clandestine-start"><span className="kicker">Départ dans</span>
           <strong>{countdown(match.startAt - now)}</strong></div>}
       </header>
-      <BettingPool totals={match.totals} final={!canJoin} selected={fighter.side} />
+      <BettingPool totals={match.totals} final={!marketOpen} selected={fighter.side} />
       <div className="card clandestine-market">
-        <div className="clandestine-pool"><span>{canJoin ? 'Frais estimés' : 'Frais définitifs'}</span><Price>{formatCoins(match.fees ?? 0)}</Price></div>
-        <p className="hint">{match.bettors ?? 0} parieurs simulés · Contre {bot.name} ({bot.elo} Elo)</p>
-        {!settled && <p className="hint">15 pièces réservées, plus le roi · Sablier de 5 min par camp. Tu ne peux pas miser sur cette rencontre.</p>}
+        <div className="clandestine-pool">
+          <span>{marketOpen ? 'Gains estimés' : settled ? 'Gains clandestins' : 'Gains en cas de victoire'}</span>
+          <Price>{formatCoins(gains)}</Price>
+        </div>
         {present && !settled && <p className="hint" role="status">Présence confirmée. L’échiquier s’ouvrira au départ.</p>}
-        {!present && canJoin && <button className="btn ink block" disabled={busy} type="button"
-          onClick={() => void run({ name: 'clandestineActiveCheckIn', id: match.id })}>
-          Confirmer ma présence · <span className="num">{countdown(match.betCloseAt - now)}</span></button>}
-        {!present && !canJoin && !settled && <p className="hint" role="status">La confirmation de présence est fermée.</p>}
+        {!present && !settled && <p className="hint" role="status">{now < betCloseAt
+          ? 'Ta présence sera confirmée si ce salon est visible pendant les deux dernières minutes.'
+          : 'Confirmation automatique de ta présence.'}</p>}
         {settled && <div className="acts">
           <button type="button" className="btn ink block" onClick={() => showReceipt(match.id)}>Voir le bilan</button>
           <button type="button" className="btn line block" disabled={busy} onClick={async () => {
@@ -191,6 +247,7 @@ function ActiveLobby({ match, now, close }: { match: PublicClandestineMatch; now
           }}>Masquer ce bilan</button>
         </div>}
       </div>
+      {!settled && <ReservedArmy lineup={fighter.lineup} kingId={fighter.kingId} />}
     </div>
   </div>
 }

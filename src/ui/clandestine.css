@@ -75,21 +75,6 @@
 .clandestine-result dd { margin: 0; }
 .clandestine-result .clandestine-net { font-weight: 600; }
 
-.clandestine-active-entry {
-  padding: 14px;
-}
-.clandestine-active-entry .hint {
-  margin-bottom: 0;
-}
-.clandestine-army {
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  justify-items: center;
-  margin-block: 8px;
-}
-.clandestine-army svg {
-  max-width: 100%;
-}
 .clandestine-range {
   width: 100%;
   margin-block: 12px;

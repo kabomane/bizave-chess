@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { PieceType } from '../chess/engine'
+import { ACTIVE_MIN_ELO } from '../game/clandestineActive'
 import { BACK_RANK, collectionRate, CONFIG, cost, eloAfter, FILES, isCollection, kingPrize, matchBot, NAMES, plasticPercent, SLOTS, VARIANTS } from '../game/config'
 import { equippedKing, inventoryValue, reserve } from '../game/economy'
 import { validLineup } from '../game/match'
@@ -9,44 +10,75 @@ import { tileSurface } from '../ui/BoardTile'
 import { Header, useApp } from '../ui/context'
 import { FullScreen } from '../ui/FullScreen'
 import { KingPicker } from '../ui/KingPicker'
-import { malusText, percent, PieceArt, Price, signed } from '../ui/primitives'
+import { Icon, malusText, percent, PieceArt, Price, signed } from '../ui/primitives'
+import { ActiveRegistration } from './Clandestine'
 import { TileEditor } from './TileEditor'
 import { TimerEquipment } from './TimerShop'
 
 export function Play() {
   const { save, go } = useApp()
   const bot = matchBot(save.elo)
-  const ratings = (['win', 'draw', 'loss', 'loss'] as const).map(result => eloAfter(save.elo, bot, result, save.stats.games) - save.elo)
-  const position = (elo: number) => (Math.max(400, Math.min(2000, elo)) - 400) / 16 + '%'
+  const showClandestine = save.elo >= ACTIVE_MIN_ELO
+  const soloLocked = !!save.clandestineEntry
   const placing = CONFIG.placement - save.stats.games
-  return <>
+  const eloCeiling = 2000
+  const eloRange = eloCeiling - CONFIG.eloFloor
+  const eloPosition = 100 * Math.max(0, Math.min(eloRange, save.elo - CONFIG.eloFloor)) / eloRange
+  const outcomes = [
+    { label: 'Victoire', result: 'win', reward: bot.reward },
+    { label: 'Nulle', result: 'draw' },
+    { label: 'Défaite', result: 'loss' },
+    { label: 'Abandon', result: 'loss', reward: -bot.reward },
+  ] as const
+
+  return <div className="play-menu" data-clandestine={showClandestine || undefined}>
     <Header><h1 className="title">Jouer</h1></Header>
-    <p className="lede">Ton adversaire s’ajuste à ton niveau.</p>
-    <div className="desktop-split play-layout">
-      <div>
-        <div className="card ladder">
-          <div className="duel">
-            <div><div className="kicker">Toi</div><b className="num">{save.elo}</b></div>
-            <div className="vs">contre</div>
-            <div className="text-right"><div className="kicker">{bot.name}</div><b className="num">{bot.elo}</b></div>
+    <div className="play-modes">
+      <section className="card play-elo" aria-labelledby="play-elo-title">
+        <h2 className="kicker" id="play-elo-title">Ton Elo</h2>
+        <strong className="num play-elo-score">{save.elo.toLocaleString('fr-FR')}</strong>
+        <div className="play-elo-scale" aria-hidden="true">
+          <div className="play-elo-track"><span style={{ left: `${eloPosition}%` }} /></div>
+          <div className="num play-elo-ticks">
+            {[CONFIG.eloFloor, CONFIG.eloFloor + eloRange / 2, eloCeiling].map(tick =>
+              <span key={tick}>{tick.toLocaleString('fr-FR')}</span>)}
           </div>
-          <div className="track"><i className="me" style={{ left: position(save.elo) }} /><i className="bt" style={{ left: position(bot.elo) }} /></div>
-          <div className="ticks num">{[CONFIG.eloFloor, 1200, 2000].map(tick => <span key={tick} style={{ left: position(tick) }}>{tick}</span>)}</div>
         </div>
-      </div>
-      <div>
-        <div className="list play-rewards mt-3">
-          {['Victoire', 'Nulle', 'Défaite', 'Abandon'].map((label, i) => <div className="row" key={label}>
-            <div className="grow">{label}</div>
-            <span className={`num mr-3 ${ratings[i] < 0 ? 'neg' : 'muted'}`}>{signed(ratings[i])} Elo</span>
-            {i === 0 || i === 3 ? <Price className={i === 3 ? 'neg' : ''}>{signed(i === 0 ? bot.reward : -bot.reward)}</Price> : <b className="num muted">—</b>}
-          </div>)}
+      </section>
+      <section className="card play-mode" aria-labelledby="play-solo">
+        <div className="play-mode-heading">
+          <div>
+            <h2 className="h2" id="play-solo">Solo</h2>
+            <p>Contre {bot.name} · <span className="num">{bot.elo} Elo</span></p>
+          </div>
+          <span className="play-mode-icon"><Icon name="play" /></span>
         </div>
-        <button className="btn ink block mt-4" disabled={!!save.clandestineEntry} onClick={() => go('prep')}>{save.clandestineEntry ? 'Solo verrouillé · clandestine réservée' : 'Préparer l’armée'}</button>
-        <p className="hint">{placing > 0 && <>Parties de placement · encore {placing}, les variations d’Elo comptent double. </>}Les primes de capture s’ajoutent quel que soit le résultat.</p>
-      </div>
+        <button className="btn ink block" type="button" disabled={soloLocked} onClick={() => go('prep')}>
+          Préparer l’armée
+        </button>
+        {soloLocked && <p className="play-mode-status">Solo indisponible pendant ta réservation.</p>}
+      </section>
+      {showClandestine && <ActiveRegistration />}
+      <details className="card play-details">
+        <summary>Gains et Elo en solo <Icon name="chev" /></summary>
+        <div className="play-details-body">
+          {outcomes.map(outcome => {
+            const rating = eloAfter(save.elo, bot, outcome.result, save.stats.games) - save.elo
+            return <div className="row" key={outcome.label}>
+              <span className="grow">{outcome.label}</span>
+              <span className={`num ${rating < 0 ? 'neg' : 'muted'}`}>{signed(rating)} Elo</span>
+              <span className="play-reward">
+                {'reward' in outcome ? <Price className={outcome.reward < 0 ? 'neg' : ''}>{signed(outcome.reward)}</Price>
+                  : <span aria-label="Aucune prime" className="muted">—</span>}
+              </span>
+            </div>
+          })}
+          <p>Les primes de capture s’ajoutent à chaque résultat.</p>
+          {placing > 0 && <p>Variations d’Elo doublées pendant les {placing} parties de placement restantes.</p>}
+        </div>
+      </details>
     </div>
-  </>
+  </div>
 }
 
 const presets: [Preset, string, string][] = [

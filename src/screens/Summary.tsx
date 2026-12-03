@@ -12,7 +12,7 @@ export function Summary({ receipt, back }: { receipt: Receipt; back: () => void 
     return <><div className="result">
       <p className="kicker">Clandestine active</p>
       <h1 className="stamp m-0">{forfeited ? 'Forfait' : 'Annulée'}</h1>
-      <p className="sub">{forfeited ? 'Présence non confirmée avant la clôture des mises.' : 'Incident technique. Ta participation quotidienne est de nouveau disponible.'}</p>
+      <p className="sub">{forfeited ? 'Ta présence n’a pas été confirmée pendant les deux dernières minutes.' : 'Incident technique. Ta participation quotidienne est de nouveau disponible.'}</p>
       <p className="sub">Aucune pièce perdue et aucune pénalité en jetons.</p>
       {forfeited && <p className="sub">Elo : {receipt.eloBefore} → {receipt.eloAfter} ({signed(receipt.dElo)})</p>}
     </div><button className="btn line block mt-4" onClick={back}>Terminer</button></>
@@ -63,7 +63,6 @@ export function Summary({ receipt, back }: { receipt: Receipt; back: () => void 
           </div>
           <div className="block3"><div className="k2"><span>Perdues</span><span className="num">{receipt.lost.length}</span></div>
             {receipt.lost.length ? <div className="pcs"><PieceStack pieces={receipt.lost} color={receipt.me} /></div> : <div className="receipt-empty">Aucune pièce capturée par l’Automate.</div>}
-            {receipt.consumed > 0 && <div className="muted mt-1.5 text-[13px]">{receipt.consumed} {receipt.consumed > 1 ? 'pions transformés' : 'pion transformé'} par promotion</div>}
           </div>
           {receipt.gained.length > 0 && <div className="block3"><div className="k2"><span>Gagnées par promotion</span><span className="num">{receipt.gained.length}</span></div>
             <div className="pcs"><PieceStack pieces={receipt.gained} color={receipt.me} /></div>

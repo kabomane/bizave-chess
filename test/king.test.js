@@ -104,6 +104,8 @@ test('les boutiques proposent rarement des finitions de roi et tirent parmi les 
   const variants = new Set()
   for (let index = 0; index < 10_000; index++) {
     const visit = merchant(profile, index * CONFIG.merchantPeriod)
+    assert.equal(visit.offers.length, 4)
+    assert.equal(visit.left, 4)
     const royals = visit.offers.filter(offer => offer.type === 'k')
     assert.ok(royals.length <= 1)
     for (const offer of royals) {
@@ -111,6 +113,9 @@ test('les boutiques proposent rarement des finitions de roi et tirent parmi les 
       assert.ok(isCollection(offer.variant))
       variants.add(offer.variant)
       assert.equal(offer.price, cost('k', offer.variant))
+      assert.equal(offer.index, 4)
+      const bought = merchant({ ...profile, merchantBought: { visit: index, idx: [3, offer.index] } }, index * CONFIG.merchantPeriod)
+      assert.equal(bought.left, 3)
     }
     const listing = availableNpcOffer(profile, index, index * 25 * 60_000)
     if (listing?.type === 'k') {

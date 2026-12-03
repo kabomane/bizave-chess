@@ -45,12 +45,13 @@ test('éligibilité : Elo, jour UTC, cooldown et composition exacte', () => {
   assert.equal(active.activeOpponent(2400).bot.elo, 2000)
 })
 
-test('présence stricte et frais du marché commun, sans mise humaine fictive', () => {
+test('présence dans les deux dernières minutes et frais du marché commun, sans mise humaine fictive', () => {
   const entry = active.createActiveMatch(profile(), 'active', now, 10, seeds)
-  assert.equal(active.canCheckIn(entry, now - 1), false)
-  assert.equal(active.canCheckIn(entry, entry.betCloseAt - 1), true)
-  assert.equal(active.canCheckIn(entry, entry.betCloseAt), false)
+  assert.equal(active.canCheckIn(entry, entry.betCloseAt - 1), false)
   market.advanceClandestineMarket(entry, entry.betCloseAt)
+  assert.equal(active.canCheckIn(entry, entry.betCloseAt), true)
+  assert.equal(active.canCheckIn(entry, entry.startAt - 1), true)
+  assert.equal(active.canCheckIn(entry, entry.startAt), false)
   const fees = entry.frozen.botFees.reduce((sum, fee) => sum + fee, 0n)
   assert.ok(entry.totals.w > 0n && entry.totals.b > 0n)
   assert.equal(market.settleClandestineMarket(entry, 'w', 'Mat', now).fees, fees)
@@ -66,7 +67,7 @@ test('les passives déjà révélées ne bougent pas et un ancien créneau ne r�
   assert.equal(active.isProtectedPassive(protectedMatch, now), true)
   const original = structuredClone(protectedMatch)
   const lead = hidden.startAt - hidden.revealAt
-  const result = active.replanHidden([protectedMatch, hidden], entry, now, undefined, true)
+  const result = active.replanHidden([protectedMatch, hidden], entry, now)
   assert.deepEqual(protectedMatch, original)
   assert.deepEqual(result.removed, [])
   assert.equal(result.changed[0].id, hidden.id)
@@ -75,6 +76,32 @@ test('les passives déjà révélées ne bougent pas et un ancien créneau ne r�
   const resumedAt = hidden.revealAt + 5_000
   active.replanHidden([hidden], entry, resumedAt, resumedAt - 1000)
   assert.ok(hidden.revealAt > resumedAt)
+})
+
+test('une passive incompatible est déplacée après le prochain créneau si elle tient encore dans sa journée', () => {
+  const minute = 60_000
+  const entry = active.createActiveMatch(profile(), 'active', now, 10, seeds)
+  const displaced = market.createClandestineMatch(now + 30 * minute, 'displaced', seeds)
+  const compatible = market.createClandestineMatch(now + 95 * minute, 'compatible', seeds)
+  const original = structuredClone(compatible)
+  const result = active.replanHidden([displaced, compatible], entry, now)
+  assert.deepEqual(result.removed, [])
+  assert.deepEqual(result.changed.map(match => match.id), [displaced.id])
+  assert.equal(displaced.startAt, compatible.startAt + 60 * minute)
+  assert.deepEqual(compatible, original)
+})
+
+test('aucune rencontre cachée n’est déplacée hors de sa journée UTC', () => {
+  const midnight = 21001 * market.CLANDESTINE_DAY
+  const registeredAt = midnight - 70 * 60_000
+  const entry = active.createActiveMatch(profile(), 'active', registeredAt, 25, seeds)
+  const displaced = market.createClandestineMatch(midnight - 20 * 60_000, 'last', seeds)
+  const tomorrow = market.createClandestineMatch(midnight + 75 * 60_000, 'tomorrow', seeds)
+  const original = structuredClone(tomorrow)
+  const result = active.replanHidden([tomorrow, displaced], entry, registeredAt)
+  assert.deepEqual(result.removed, [displaced.id])
+  assert.deepEqual(result.changed, [])
+  assert.deepEqual(tomorrow, original)
 })
 
 test('le cooldown est persistant, borné et jamais raccourci', () => {
@@ -96,7 +123,7 @@ test('le sablier transfère les millisecondes et le zéro interdit le coup', () 
   assert.deepEqual(hourglass.hourglassAt(switched, now + 35_440), { w: 274798, b: 325202 })
   const save = profile()
   const game = match.beginMatch(save, 'active', now, seededRandom(42),
-    { side: 'w', bot: config.matchBot(1000), seed: 11, fees: 201, theme: save.boardCollection.equipped })
+    { side: 'w', bot: config.matchBot(1000), seed: 11, fees: 201, theme: save.boardCollection.equipped, lineup: match.validLineup(save) })
   assert.equal(match.timedOut(game, now + 299999), undefined)
   assert.equal(match.playMove(save, game, { from: 20, to: 52 }, now + 300000), undefined)
   assert.deepEqual(match.timedOut(game, now + 300000), ['loss', 'Temps écoulé'])
@@ -110,7 +137,7 @@ test('la prime active remplace la prime solo ; abandon, nul et défaite restent 
   ]) {
     const save = profile()
     save.game = match.beginMatch(save, 'active', now, seededRandom(42),
-      { side: 'w', bot: config.matchBot(1000), seed: 11, fees: 201, theme: save.boardCollection.equipped })
+      { side: 'w', bot: config.matchBot(1000), seed: 11, fees: 201, theme: save.boardCollection.equipped, lineup: match.validLineup(save) })
     const summary = match.settleMatch(save, save.game, result, reason, now + 1)
     assert.equal(summary.winGain, won)
     assert.equal(summary.penalty, penalty)

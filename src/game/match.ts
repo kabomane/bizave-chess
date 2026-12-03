@@ -26,12 +26,13 @@ export function makeLineup(save: Save, preset: Preset): Lineup {
   return lineup
 }
 
-export function validLineup(save: Save): Lineup {
-  if (!save.lineup) return makeLineup(save, 'full')
+export function validLineup(save: Save, selection = save.lineup): Lineup {
+  if (!selection) return makeLineup(save, 'full')
   const used = new Set<number>()
   const lineup: Lineup = {}
   for (const [square, type] of SLOTS) {
-    const id = save.lineup[square]
+    if (type === 'k') continue
+    const id = selection[square]
     if (id == null || used.has(id) || !save.pieces.some(piece => piece.id === id && piece.type === type && piece.status === 'reserve')) continue
     lineup[square] = id
     used.add(id)
@@ -39,7 +40,9 @@ export function validLineup(save: Save): Lineup {
   return lineup
 }
 
-export function beginMatch(save: Save, id: string, now: number, random = Math.random, active?: { side: Color; bot: Game['bot']; seed: number; fees: number; theme: BoardTheme }): Game {
+export function beginMatch(save: Save, id: string, now: number, random = Math.random, active?: {
+  side: Color; bot: Game['bot']; seed: number; fees: number; theme: BoardTheme; lineup: Lineup
+}): Game {
   const me = active?.side ?? (random() < .5 ? 'w' : 'b')
   const foe = me === 'w' ? 'b' : 'w'
   const b: Position['b'] = Array(128).fill(null)
@@ -51,6 +54,7 @@ export function beginMatch(save: Save, id: string, now: number, random = Math.ra
   }
   const appearance = rollBotAppearance(b, foe, random)
   const king = equippedKing(save)
+  const lineup = active?.lineup ?? validLineup(save)
   const clocks = emptyClocks()
   if (!active) clocks[me] = engageTimer(save)
   const game: Game = {
@@ -61,7 +65,7 @@ export function beginMatch(save: Save, id: string, now: number, random = Math.ra
     captures: [], lost: [], consumed: 0, transformedValue: 0, last: null, engaged: 0, plastic: 0, coll: 0,
   }
   if (active) {
-    const ids = new Set([...Object.values(validLineup(save)), king?.id])
+    const ids = new Set([...Object.values(lineup), king?.id])
     game.clandestine = { seed: active.seed, fees: active.fees, hourglass: createHourglass(now),
       inventory: structuredClone(save.pieces.filter(piece => ids.has(piece.id))), tiles: structuredClone(save.boardTiles) }
   }
@@ -70,11 +74,11 @@ export function beginMatch(save: Save, id: string, now: number, random = Math.ra
     king.status = 'engaged'
   }
   b[myBack * 16 + 4] = me === 'w' ? 'K' : 'k'
-  save.lineup = validLineup(save)
+  save.lineup = lineup
   const byId = new Map(save.pieces.map(piece => [piece.id, piece]))
   for (const [square, type] of SLOTS) {
     if (type === 'k') continue
-    const piece = byId.get(save.lineup[square] ?? -1)
+    const piece = byId.get(lineup[square] ?? -1)
     if (!piece) continue
     const file = square.charCodeAt(0) - 97
     const index = (square[1] === '1' ? myBack : myPawn) * 16 + file

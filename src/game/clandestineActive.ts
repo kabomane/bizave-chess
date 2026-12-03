@@ -8,6 +8,7 @@ import { otherSide } from './hourglass'
 
 export const FORFEIT_REASON = 'Forfait · retard'
 export const ACTIVE_INCIDENT = 'Annulation · incident technique'
+export const ACTIVE_MIN_ELO = CLANDESTINE_TIERS[0][0]
 
 export function activeBlock(save: Save, now: number, cooldown: number, passiveProtected: boolean) {
   if (save.clandestineEntry) return 'Une clandestine est déjà réservée.'
@@ -15,13 +16,13 @@ export function activeBlock(save: Save, now: number, cooldown: number, passivePr
   if (save.game) return 'Une partie est déjà en cours.'
   if (now < cooldown) return 'Le délai réglementaire est en cours.'
   if (save.activeRegistrationDay === Math.floor(now / CLANDESTINE_DAY)) return 'Participation quotidienne utilisée.'
-  if (save.elo < 1000) return 'Débloqué à 1 000 Elo'
+  if (save.elo < ACTIVE_MIN_ELO) return 'Débloqué à 1 000 Elo'
   const count = Object.keys(validLineup(save)).length
   if (deployable(save) !== 15 || count !== 15) return `Armée incomplète · ${count}/15`
 }
 
 export function activeOpponent(elo: number) {
-  const tier = Math.min(CLANDESTINE_TIERS.length - 1, Math.max(0, Math.floor((elo - 1000) / 200)))
+  const tier = Math.min(CLANDESTINE_TIERS.length - 1, Math.max(0, Math.floor((elo - ACTIVE_MIN_ELO) / 200)))
   const [min, max] = CLANDESTINE_TIERS[tier]
   const bot = matchBot(Math.min(Math.floor(max / 50) * 50, Math.max(min, matchBot(elo).elo)))
   return { tier, bot }
@@ -39,7 +40,7 @@ export function createActiveMatch(save: Save, id: string, now: number, minutes: 
 }
 
 export const canCheckIn = (match: ClandestineMatch, now: number) =>
-  !!match.fighter && match.phase === 'open' && now >= match.revealAt && now < match.betCloseAt
+  !!match.fighter && match.phase === 'locked' && now >= match.betCloseAt && now < match.startAt
 
 export const isProtectedPassive = (match: ClandestineMatch, now: number) =>
   !match.fighter && match.phase !== 'settled' && (match.phase !== 'hidden' || match.revealAt <= now)
@@ -51,33 +52,31 @@ export function applyActiveCooldown(schedule: ClandestineSchedule, match: Clande
   schedule.activeCooldownMatchId = match.id
 }
 
-// Rehome only unrevealed games. Keep the existing slots whenever compatible.
-export function replanHidden(records: ClandestineMatch[], active: ClandestineMatch, now: number, endedAt?: number, registered = false) {
+export function replanHidden(records: ClandestineMatch[], active: ClandestineActiveMatch, now: number, blockedUntil = active.startAt) {
   const changed: ClandestineMatch[] = []
   const removed: string[] = []
-  const ordered = records.filter(match => !match.fighter && match.phase !== 'settled').sort((a, b) => a.startAt - b.startAt)
-  const gap = MAX_CLANDESTINE_GAP_MS // Conservative for moved slots: all pre-existing 45–60-minute draws remain respected.
-  let previous = -Infinity
-  for (const [i, match] of ordered.entries()) {
-    if (match.phase !== 'hidden' || (registered && match.revealAt <= now)) {
-      previous = match.startAt
-      continue
+  const gap = MAX_CLANDESTINE_GAP_MS // A new slot must accommodate any of the original 45–60-minute intervals.
+  const occupied = [active.startAt]
+  const displaced = []
+  for (const match of records) {
+    if (match.fighter) continue
+    // On catch-up, a hidden record may have been due for revelation after the active game had already ended.
+    if (match.phase === 'hidden' && match.revealAt > active.revealAt &&
+        (match.revealAt < blockedUntil || Math.abs(match.startAt - active.startAt) < gap)) {
+      displaced.push(match)
+    } else {
+      occupied.push(match.startAt)
     }
+  }
+  for (const match of displaced.sort((a, b) => a.startAt - b.startAt)) {
     const lead = match.startAt - match.revealAt
-    const revealFloor = Math.max(now, endedAt ?? (registered ? active.startAt : now))
-    const minimum = Math.max(revealFloor + lead + 1, active.startAt + gap, (endedAt ?? 0) + gap)
-    if (match.startAt <= active.startAt - gap && match.revealAt > revealFloor) {
-      previous = match.startAt
-      continue
+    let candidate = Math.max(match.startAt, Math.max(now + 1, blockedUntil) + lead)
+    for (const startAt of occupied.sort((a, b) => a - b)) {
+      if (startAt >= candidate + gap) break
+      candidate = Math.max(candidate, startAt + gap)
     }
-    if (match.startAt >= minimum && match.startAt >= previous) {
-      previous = match.startAt
-      continue
-    }
-    const next = ordered[i + 1]?.startAt ?? Infinity
-    const candidate = Math.max(match.startAt + 1, minimum, previous + gap)
     const dayEnd = (Math.floor(match.startAt / CLANDESTINE_DAY) + 1) * CLANDESTINE_DAY
-    if (candidate >= dayEnd || candidate + gap > next) {
+    if (candidate >= dayEnd) {
       removed.push(match.id)
       continue
     }
@@ -85,7 +84,7 @@ export function replanHidden(records: ClandestineMatch[], active: ClandestineMat
     match.startAt = candidate
     match.revealAt += shift
     match.betCloseAt += shift
-    previous = candidate
+    occupied.push(candidate)
     changed.push(match)
   }
   return { changed, removed }

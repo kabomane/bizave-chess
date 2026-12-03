@@ -48,9 +48,11 @@ export function merchant(profile: Profile, now: number) {
   const royal = seededRandom(profile.seed ^ Math.imul(visit, 0x45d9f3b) ^ 0x4b696e67)
   if (royal() < .05) {
     const variant = rollVariant(royal)
-    offers.push({ index: offers.length, type: 'k', variant, star: true, price: cost('k', variant) })
+    // Keep the royal offer's index stable for purchases already stored for this visit.
+    const royalIndex = offers.length
+    offers[royalIndex - 1] = { index: royalIndex, type: 'k', variant, star: true, price: cost('k', variant) }
   }
   const bought = profile.merchantBought.visit === visit ? profile.merchantBought.idx : []
-  return { visit, open, offers: open ? offers : [], bought, left: open ? offers.length - bought.length : 0,
+  return { visit, open, offers: open ? offers : [], bought, left: open ? offers.filter(offer => !bought.includes(offer.index)).length : 0,
     remaining: (open ? closesAt : returnsAt) - now }
 }

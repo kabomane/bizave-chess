@@ -43,7 +43,7 @@ export type ClandestineSchedule = { lastGeneratedDay: number; nextEligibleStartA
 export type PublicClandestineMatch = {
   id: string; tier: number; startAt: number; betCloseAt: number;
   phase: 'open' | 'locked' | 'live' | 'settled'; totals: MarketTotals;
-  liveUntil?: number; fighter?: Pick<ActiveFighter, 'side' | 'elo' | 'checkInAt'>; fees?: number; bettors?: number;
+  liveUntil?: number; fighter?: Pick<ActiveFighter, 'side' | 'checkInAt' | 'lineup' | 'kingId'>; fees?: number;
   player?: Pick<PlayerBet, 'side' | 'stake'>; recap?: ClandestineRecap; result?: ClandestineMatch['result'];
 }
 
@@ -257,7 +257,9 @@ export function publicClandestineMatch(match: ClandestineMatch): PublicClandesti
   if (match.phase === 'hidden' || (match.phase === 'settled' && !hasClandestineAudience(match))) return undefined
   const { id, tier, startAt, betCloseAt, phase, totals, player, recap, result } = match
   return { id, tier, startAt, betCloseAt, phase, totals, player: player && { side: player.side, stake: player.stake }, recap, result,
-    ...(match.fighter && { fighter: { side: match.fighter.side, elo: match.fighter.elo, checkInAt: match.fighter.checkInAt }, fees: match.result?.outcome === 'void' ? 0 : marketFees(match), bettors: match.events.length }),
+    ...(match.fighter && { fighter: { side: match.fighter.side, checkInAt: match.fighter.checkInAt,
+      lineup: match.fighter.lineup, kingId: match.fighter.kingId },
+    fees: match.result?.outcome === 'void' ? 0 : marketFees(match) }),
     ...(phase === 'live' && !match.fighter && { liveUntil: clandestineLiveUntil(match) }) }
 }
 

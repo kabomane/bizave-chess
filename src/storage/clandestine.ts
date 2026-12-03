@@ -3,11 +3,11 @@ import type { Table } from 'dexie'
 import type { Color } from '../chess/engine'
 import type { SportMessage, SportResponse } from '../chess/clandestine.worker'
 import {
-  advanceClandestineMarket, CLANDESTINE_DAY, CLANDESTINE_NOTICE, MAX_CLANDESTINE_GAP_MS, clandestineLiveUntil, createClandestineMatch, SPORT_VERSION,
+  advanceClandestineMarket, CLANDESTINE_DAY, CLANDESTINE_NOTICE, clandestineLiveUntil, createClandestineMatch, SPORT_VERSION,
   hasClandestineAudience, isObsoleteSport, planClandestineDay, publicClandestineMatch, releasedMoveCount, settleClandestine,
   type ClandestineMatch, type ClandestineSchedule, type SportJob, type TimedMove,
 } from '../game/clandestine'
-import { applyActiveCooldown, replanHidden } from '../game/clandestineActive'
+import { applyActiveCooldown } from '../game/clandestineActive'
 import { clandestinePosition, sportAppearanceSeed } from '../game/clandestineSport'
 import { seededRandom } from '../game/economy'
 import type { Profile } from '../game/model'
@@ -83,22 +83,11 @@ export function createClandestineStorage(db: Dexie, matches: Table<ClandestineMa
       }
     }
 
-    const participant = records.find(match => match.fighter && match.phase !== 'settled')
-    if (participant) {
-      const displaced = replanHidden(records, participant, time)
-      for (const match of displaced.changed) changes.set(match.id, match)
-      for (const id of displaced.removed) { changes.delete(id); removals.push(id) }
-      const lastShift = Math.max(0, ...displaced.changed.map(match => match.startAt))
-      const horizonEnd = (schedule.lastGeneratedDay + 1) * CLANDESTINE_DAY
-      if (lastShift + MAX_CLANDESTINE_GAP_MS >= horizonEnd) {
-        schedule.nextEligibleStartAt = Math.max(schedule.nextEligibleStartAt, lastShift + MAX_CLANDESTINE_GAP_MS)
-      }
-    }
-    const removed = new Set(removals)
+    // Keep unrevealed slots hidden until the interactive game establishes when its lock actually ended.
+    const activePending = records.some(match => match.fighter && match.phase !== 'settled')
     let observing = false
     for (const match of records) {
-      if (removed.has(match.id) || match.fighter) continue
-      if (participant && match.phase === 'hidden') continue
+      if (match.fighter || (activePending && match.phase === 'hidden')) continue
       if (match.sportVersion !== SPORT_VERSION) {
         if (isObsoleteSport(match.sportVersion)) removals.push(match.id)
         continue

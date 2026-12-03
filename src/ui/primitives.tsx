@@ -58,8 +58,8 @@ export function HistoryRow({ entry, onOpen }: { entry: History; onOpen?: () => v
   const content = <>
     <span className={`res ${entry.result}`}>{{ win: 'V', loss: 'D', draw: 'N' }[entry.result]}</span>
     <div className="grow">
-      <div className="font-medium">{entry.bot} <span className="muted num font-normal">{entry.elo}</span></div>
-      <div className="s">{entry.kind && 'Clandestine active · '}{entry.why} · {date}{entry.dElo != null && <> · <span className={entry.dElo < 0 ? 'neg' : ''}>{signed(entry.dElo)} Elo</span></>}</div>
+      <div className="font-medium">{entry.kind === 'clandestineActive' ? 'Clandestine' : entry.bot} <span className="muted num font-normal">{entry.elo}</span></div>
+      <div className="s">{entry.why} · {date}{entry.dElo != null && <> · <span className={entry.dElo < 0 ? 'neg' : ''}>{signed(entry.dElo)} Elo</span></>}</div>
     </div>
     <b className={entry.net < 0 ? 'num neg' : 'num'}>{signed(entry.net)}</b>
   </>

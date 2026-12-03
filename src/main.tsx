@@ -7,6 +7,7 @@ import './ui/fullScreen.css'
 import './ui/shop.css'
 import './ui/boardTiles.css'
 import './ui/clandestine.css'
+import './ui/play.css'
 import './ui/desktop.css'
 
 document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'

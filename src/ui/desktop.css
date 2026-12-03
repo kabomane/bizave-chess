@@ -50,7 +50,7 @@
   .home-main .hero .art { width: 205px; height: 205px; }
   .home-main .hero .meta { flex-wrap: wrap; }
   .home-main .hero .acts { max-width: 330px; }
-  .home-army .armystrip .rank { max-width: 340px; margin-inline: auto; }
+  .armystrip .rank { max-width: 340px; margin-inline: auto; }
   .home-activity > :first-child .sec, .home-activity > .sec:first-child { margin-top: 0; }
 
   .profile-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -62,9 +62,6 @@
   .army-layout:not(:has(.army-collection)) .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .army-collection .sec { margin-top: 0; }
   .army-layout .tile { min-width: 0; padding-inline: 4px; }
-
-  .play-layout .ladder { padding: 32px 24px 22px; }
-  .play-layout .play-rewards { margin-top: 0; }
 
   .prep-layout {
     grid-template-columns: minmax(0, min(58%, max(420px, calc(100dvh - 180px)), 640px)) minmax(0, 390px);

@@ -1,9 +1,10 @@
-import type { PieceType } from '../chess/engine'
-import { BACK_RANK, cost, eloAfter, matchBot } from '../game/config'
+import { eloAfter, matchBot } from '../game/config'
 import { dailyRewardDay } from '../game/dailyReward'
 import { deployable, equippedKing, inventoryValue, reserve } from '../game/economy'
+import { makeLineup } from '../game/match'
+import { ArmyStrip } from '../ui/ArmyStrip'
 import { Header, useApp } from '../ui/context'
-import { HistoryRow, Icon, PieceArt, Price, Section } from '../ui/primitives'
+import { HistoryRow, Icon, Price, Section } from '../ui/primitives'
 import { Clandestine } from './Clandestine'
 
 export function Home() {
@@ -14,18 +15,8 @@ export function Home() {
   const hour = date.getHours()
   const greeting = hour < 6 ? 'Bonne nuit' : hour < 18 ? 'Bonjour' : 'Bonsoir'
   const bonus = save.dailyReward?.day === dailyRewardDay(now) ? save.dailyReward : undefined
-  const available = reserve(save).sort((a, b) => cost(b.type, b.variant) - cost(a.type, a.variant))
-  const king = equippedKing(save)
+  const available = reserve(save)
   const last = save.history[0]
-  const seen: Partial<Record<PieceType, number>> = {}
-  const rank = (types: string) => [...types].map((letter, index) => {
-    const type = letter as PieceType
-    if (type === 'k') return <PieceArt key={index} type={type} variant={king?.variant} />
-    const offset = seen[type] ?? 0
-    seen[type] = offset + 1
-    const piece = available.filter(item => item.type === type)[offset]
-    return <PieceArt key={index} type={type} variant={piece?.variant} ghost={!piece} />
-  })
   return <>
     <Header>
       <div className="kicker">{date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
@@ -40,8 +31,7 @@ export function Home() {
             <div className="name num">{save.elo}</div>
             <div className="meta"><span>contre {bot.name} {bot.elo}</span><i className="sep" /><span>victoire +{bot.reward} · +{win} Elo</span></div>
             <div className="acts">
-              <button className="btn paper" onClick={() => go('prep')}>Jouer</button>
-              <button className="btn ghost" onClick={() => go('play')}>Détails</button>
+              <button className="btn paper" onClick={() => go('play')}>Jouer</button>
             </div>
           </section>
           {bonus && !bonus.claimed && <div className="list mt-3"><div className="claim">
@@ -55,13 +45,11 @@ export function Home() {
           {!available.length && coinBalance < 2 && <p className="hint">Ton armée est vide. Les bonus de connexion te permettront de la reconstruire.</p>}
           {coinBalance < 0 && <p className="hint neg">Ton solde est négatif. Récupère tes bonus, gagne des parties ou revends des pièces pour le renflouer.</p>}
         </div>
-        <div className="home-army">
-          <Section title="Ton armée"><button onClick={() => go('army')}>Gérer</button></Section>
-          <button className="card armystrip tap w-full text-left" onClick={() => go('army')}>
-            <div className="rank">{rank('pppppppp')}</div><div className="rank mt-0.5">{rank(BACK_RANK)}</div>
-            <div className="foot"><span><b className="num">{deployable(save)}</b> / 15 déployables</span><Price>{inventoryValue(available)} en réserve</Price></div>
-          </button>
-        </div>
+        <ArmyStrip className="home-army" title="Ton armée" action={{ label: 'Gérer', onOpen: () => go('army') }}
+          lineup={makeLineup(save, 'valuable')} pieces={available} king={equippedKing(save)}>
+          <span><b className="num">{deployable(save)}</b> / 15 déployables</span>
+          <Price>{inventoryValue(available)} en réserve</Price>
+        </ArmyStrip>
       </div>
       <div className="home-activity">
         <Clandestine />
