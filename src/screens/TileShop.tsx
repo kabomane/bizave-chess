@@ -17,7 +17,7 @@ export function TileShop() {
   return <section aria-label="Dalles d’échiquier">
     <div className="tile-shop-heading">
       <div><h2 className="h2">Dalles d’échiquier</h2>
-        <p className="hint">Prime quand tu captures sur ta dalle. Malus et destruction si l’adversaire y capture ta pièce.</p>
+        <p className="hint">Capturer sur ta dalle te rapporte sa prime. Capturer sur la dalle adverse la détruit et te rapporte le montant du malus de son propriétaire.</p>
       </div>
     </div>
     <div className="tile-filters">
@@ -44,7 +44,7 @@ export function TileShop() {
         <div className="detail-copy">
           <p className="detail-meta">{TILE_TONE_NAMES[tile.tone]} · {TILE_FINISHES[tile.finish].name}<span>{stock[tile.id] ?? 0} en stock</span></p>
           <dl className="offer-facts">
-            <div><dt>Prime par capture</dt><dd><Price>+{formatCoins(tile.bonus)}</Price></dd></div>
+            <div><dt>Prime sur ta dalle</dt><dd><Price>+{formatCoins(tile.bonus)}</Price></dd></div>
             <div><dt>Malus à la destruction</dt><dd><Price className="neg">−{formatCoins(tile.penalty)}</Price></dd></div>
           </dl>
           <PurchaseButton command={{ name: 'buyTile', tile: tile.id }} disabled={coinBalance < tile.price}

@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { after, test } from 'node:test'
+import { createServer } from 'vite'
 import {
   applyTileCapture, availableTileCounts, emptyTileCollection, equipTile, matchTiles, rollBotTiles, TILE_CATALOG, tileTone,
 } from '../src/game/boardTiles.ts'
+
+const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false, watch: null } })
+after(() => vite.close())
+const { beginMatch, playMove, readyMatch, settleMatch } = await vite.ssrLoadModule('/src/game/match.ts')
 
 test('le catalogue applique les tarifs et pourcentages aux deux teintes', () => {
   assert.equal(Object.keys(TILE_CATALOG).length, 36)
@@ -50,6 +55,39 @@ test('la destruction vide la case et conserve les primes déjà acquises', () =>
   assert.deepEqual(tiles, { board: { 117: id }, bonuses: 200, penalties: 50, destroyed: 1, lostValue: 1_000 })
   assert.deepEqual(collection, { owned: { [id]: 1 }, equipped: { 2: id } })
   assert.deepEqual(matchTiles(collection, 'w').board, { 2: id })
+})
+
+test('la capture sur la dalle adverse rapporte au joueur le montant exact du malus de la dalle', () => {
+  const tile = TILE_CATALOG['wood-classic-light']
+  const d5 = 4 * 16 + 3
+
+  for (const playerCaptures of [true, false]) {
+    const save = {
+      coins: 1_000, elo: 400, eloPeak: 400, history: [],
+      pieces: [{ id: 1, type: 'p', variant: 'bois', status: 'reserve' }],
+      lineup: { [playerCaptures ? 'e2' : 'd2']: 1 },
+      boardCollection: { equipped: 'paper' }, boardTiles: emptyTileCollection(), timers: { owned: [] },
+      stats: { games: 0, wins: 0, losses: 0, draws: 0, earned: 0, captures: 0, lost: 0, promos: 0 },
+    }
+    if (!playerCaptures) {
+      save.boardTiles.owned[tile.id] = 1
+      assert.equal(equipTile(save.boardTiles, 28, tile.id), true)
+    }
+
+    const game = beginMatch(save, 'tile-capture', 0, () => playerCaptures ? .45 : .75)
+    if (playerCaptures) game.botTiles = { [d5]: tile.id }
+    readyMatch(game, 0)
+    assert.ok(playMove(save, game, { from: 20, to: 52 }, 1)) // e2–e4
+    assert.ok(playMove(save, game, { from: 99, to: d5 }, 2)) // d7–d5
+    assert.equal(game.tiles?.bonuses ?? 0, 0)
+    assert.equal(playMove(save, game, { from: 52, to: d5 }, 3).capture, true) // e4×d5
+
+    assert.equal((playerCaptures ? game.botTiles : game.tiles.board)[d5], undefined)
+    const receipt = settleMatch(save, game, 'draw', 'Pat', 4)
+    assert.equal(receipt.tiles.bonuses, playerCaptures ? tile.penalty : 0)
+    assert.equal(receipt.tiles.penalties, playerCaptures ? 0 : tile.penalty)
+    assert.equal(save.coins, 1_000 + receipt.capGain + (playerCaptures ? tile.penalty : -tile.penalty))
+  }
 })
 
 test('l’Automate tire les dalles à 20 % par partie, puis 5 % par case de son camp', () => {

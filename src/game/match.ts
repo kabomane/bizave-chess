@@ -3,7 +3,7 @@ import engine, { type Color, type Position, type Promotion } from '../chess/engi
 import { captureSquare, moveMarker } from '../chess/moveSquares'
 import type { BoardTheme } from './boardThemes'
 import { rollBotAppearance } from './botAppearance'
-import { applyTileCapture, matchTiles } from './boardTiles'
+import { applyTileCapture, createMatchTiles, matchTiles, TILE_CATALOG } from './boardTiles'
 import { BACK_RANK, collectionRate, CONFIG, cost, eloAfter, isCollection, kingPrize, matchBot, plasticPercent, SLOTS, type Result } from './config'
 import { createHourglass, hourglassDeadline, switchHourglass } from './hourglass'
 import { captureValue, seededRandom, equippedKing, newPiece, plasticLoss, reserve } from './economy'
@@ -125,7 +125,13 @@ export function playMove(save: Save, game: Game, requested: { from: number; to: 
     const captured = captureSquare(move, pos.turn)
     if (game.tiles) applyTileCapture(save.boardTiles, game.tiles, game.me, captured, mine)
     if (mine) {
-      if (game.botTiles) delete game.botTiles[captured]
+      const botTiles = game.botTiles
+      const capturedTile = botTiles?.[captured]
+      if (botTiles && capturedTile) {
+        const tiles = game.tiles ??= createMatchTiles()
+        tiles.bonuses += TILE_CATALOG[capturedTile].penalty
+        delete botTiles[captured]
+      }
       game.captures.push({ t: move.captured.toLowerCase() as Piece['type'], v: game.fv[captured] ?? 'bois' })
     } else {
       const taken = game.ids[captured]

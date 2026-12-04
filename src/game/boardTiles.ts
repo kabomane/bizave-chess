@@ -54,6 +54,9 @@ const tileIdsByTone: Record<TileTone, TileId[]> = { light: [], dark: [] }
 for (const tile of Object.values(TILE_CATALOG)) tileIdsByTone[tile.tone].push(tile.id)
 
 export const emptyTileCollection = (): TileCollection => ({ owned: {}, equipped: {} })
+export const createMatchTiles = (board: TilePlacement = {}): MatchTiles => ({
+  board, bonuses: 0, penalties: 0, lostValue: 0, destroyed: 0,
+})
 
 export function tileTone(slot: number): TileTone {
   return (Math.floor(slot / 8) + (slot % 8)) % 2 ? 'light' : 'dark'
@@ -103,7 +106,7 @@ export function matchTiles(collection: TileCollection, color: Color): MatchTiles
     if (id) board[tileSquare(Number(slot), color)] = id
   }
   if (!Object.keys(board).length) return
-  return { board, bonuses: 0, penalties: 0, lostValue: 0, destroyed: 0 }
+  return createMatchTiles(board)
 }
 
 export function applyTileCapture(collection: TileCollection, tiles: MatchTiles, color: Color, square: number, mine: boolean) {
