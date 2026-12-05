@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable, type Table } from 'dexie'
 import engine, { type Move } from '../chess/engine'
+import { ABANDONMENT_REASON, remainingSuspension, SUSPENSION_MESSAGE } from '../game/abandonment'
 import { BOARD_THEMES, startingBoardCollection, type BoardTheme } from '../game/boardThemes'
 import { emptyTileCollection, equipTile, TILE_CATALOG, type TileId } from '../game/boardTiles'
 import { advanceClandestineMarket, CLANDESTINE_DAY, MAX_CLANDESTINE_GAP_MS, isObsoleteSport, marketFees, safeFees, settleClandestineMarket,
@@ -223,7 +224,7 @@ async function persistReceipt(save: Save, summary: Summary, now: number) {
 
 async function finishMatch(save: Save, game: Game, result: Summary['result'], why: string, now: number): Promise<Feedback> {
   const summary = await recordMatch(save, game, result, why, now)
-  return { changed: true, summary, finalPosition: why === 'Abandon' ? undefined : game, audio: result === 'win' ? 'end' : 'tap' }
+  return { changed: true, summary, finalPosition: why === ABANDONMENT_REASON ? undefined : game, audio: result === 'win' ? 'end' : 'tap' }
 }
 
 const defaults: Settings = { theme: 'system', sound: true }
@@ -375,7 +376,11 @@ export async function commit(command: Command): Promise<Feedback> {
     const result = await db.transaction('rw', saveTables, async () => {
       const save = await readSnapshot()
       if (!save || (waitingSaveSeed !== undefined && waitingSaveSeed !== save.seed)) return { feedback: { changed: false } }
-      const now = save.clandestineEntry ? await activeTime() : Date.now()
+      const wallTime = Date.now()
+      if ((command.name === 'start' || command.name === 'clandestineActiveRegister') && remainingSuspension(save, wallTime)) {
+        return { feedback: { changed: false, message: SUSPENSION_MESSAGE } }
+      }
+      const now = save.clandestineEntry ? await activeTime() : wallTime
       if (save.clandestineEntry) {
         const before = inventorySnapshot(save)
         const previousReceipt = save.lastSummary?.id
@@ -513,7 +518,7 @@ async function applyCommand(save: Save, command: Command, now: number): Promise<
       return end ? finishMatch(save, game, ...end, now) : { changed: true, audio: 'tap' }
     }
     if (game.intro) return unchanged
-    if (command.name === 'resign') return finishMatch(save, game, 'loss', 'Abandon', now)
+    if (command.name === 'resign') return finishMatch(save, game, 'loss', ABANDONMENT_REASON, now)
     if (command.name === 'move') {
       if (game.clandestine && command.by === 'bot') return unchanged
       if ((command.by === 'player') !== (game.me === game.pos.turn)) return unchanged
@@ -808,7 +813,7 @@ async function advanceActive(save: Save, now: number) {
       return true
     }
     const lineup = validLineup(save, fighter.lineup)
-    if (save.game || Object.keys(lineup).length !== 15 || equippedKing(save)?.id !== fighter.kingId) {
+    if (remainingSuspension(save, Date.now()) || save.game || Object.keys(lineup).length !== 15 || equippedKing(save)?.id !== fighter.kingId) {
       await voidActive(save, match, now)
       return true
     }

@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import engine, { type Move, type PieceType } from '../chess/engine'
 import { boardDecorations, thinkingDelay, type AutomateTurn } from '../chess/automate'
+import { previewAbandonment } from '../game/abandonment'
 import { BOARD_THEMES } from '../game/boardThemes'
 import { cost, eloAfter, NAMES, plasticPercent } from '../game/config'
-import { captureValue, plasticLoss, seededRandom } from '../game/economy'
-import { abandonmentPenalty, botTurnSeed, liveCollection } from '../game/match'
+import { captureValue, seededRandom } from '../game/economy'
+import { botTurnSeed, liveCollection } from '../game/match'
 import { hourglassAt, type Hourglass } from '../game/hourglass'
 import type { Game } from '../game/model'
 import { clockDeadline, timeLeft, type MatchTimer } from '../game/timers'
 import { Board, squareVariant } from '../ui/Board'
 import { useApp } from '../ui/context'
 import { FullScreen } from '../ui/FullScreen'
+import { formatSuspension } from '../ui/matchSuspension'
 import { balance, formatCoins, Icon, malusText, percent, PieceArt, PieceStack, Price, Seal, signed } from '../ui/primitives'
 
 export function Intro({ game }: { game: Game }) {
@@ -53,7 +55,7 @@ export function Intro({ game }: { game: Game }) {
 }
 
 export function GameView({ game, ended }: { game: Game; ended: boolean }) {
-  const { save, coinBalance, settings, setSettings, run, busy, clearError } = useApp()
+  const { save, settings, setSettings, run, busy, clearError } = useApp()
   const [menu, setMenu] = useState<'main' | 'resign' | null>(null)
   const [promotion, setPromotion] = useState<{ ply: number; choices: Move[] } | null>(null)
   const pending = promotion?.ply === game.moves.length ? promotion.choices : null
@@ -70,7 +72,6 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
   const timer = game.clocks[game.me]
   const activeClock = game.clandestine?.hourglass
   const botPrepared = !!game.clandestine?.botMove
-  const penalty = abandonmentPenalty(game)
 
   useEffect(() => {
     if (myTurn || ended || botPrepared) return
@@ -150,7 +151,7 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
     else void submit(choices[0])
   }
 
-  const resignationBalance = coinBalance + gain - plasticLoss(gain, game.plastic) - penalty + tileBonuses - tilePenalties
+  const abandonment = !ended && menu === 'resign' ? previewAbandonment(save, game) : undefined
   const resignationElo = eloAfter(save.elo, game.bot, 'loss', save.stats.games) - save.elo
 
   return <div id="gameview">
@@ -212,14 +213,17 @@ export function GameView({ game, ended }: { game: Game; ended: boolean }) {
       <div className="acts"><button className="btn line block" onClick={() => setMenu(null)}>Reprendre</button>
         <button className="btn danger block" onClick={() => setMenu('resign')}><Icon name="flag" />Abandonner</button></div>
     </FullScreen>}
-    {!ended && menu === 'resign' && <FullScreen title="Abandonner ?" close={() => setMenu('main')}>
-      <p className="detail-meta">Tu gardes tes primes de capture. La pénalité peut rendre ton solde négatif.</p>
+    {abandonment && <FullScreen title="Abandonner ?" close={() => setMenu('main')}>
+      <p className="detail-meta">Tu gardes tes primes de capture. Les bonus de dalles sont annulés. Les malus restent appliqués.</p>
       <div className="list">
         {game.kingFinish && <div className="row"><span className="grow">Finition du roi</span><span className="neg">Perdue</span></div>}
         {game.clandestine && <div className="row"><span className="grow">Frais clandestins</span><Price>{formatCoins(game.clandestine.fees)}</Price></div>}
-        <div className="row"><span className="grow">Pénalité d’abandon</span><Price className="neg">{signed(-penalty)}</Price></div>
+        <div className="row"><span className="grow">Abandons consécutifs avec celui-ci</span><b className="num">{abandonment.count}</b></div>
+        <div className="row"><span className="grow">Multiplicateur</span><b className="num">×{formatCoins(abandonment.multiplier)}</b></div>
+        <div className="row"><span className="grow">Pénalité d’abandon</span><Price className="neg">{signed(-abandonment.penalty)}</Price></div>
+        <div className="row"><span className="grow">Suspension de jeu</span><b className="num">{formatSuspension(abandonment.durationMs)}</b></div>
         <div className="row"><span className="grow">Elo</span><b className="num neg">{signed(resignationElo)}</b></div>
-        <div className="row"><span className="grow">Solde après abandon</span><b className={'num ' + (resignationBalance < 0 ? 'neg' : '')}>{balance(resignationBalance)}</b></div>
+        <div className="row"><span className="grow">Solde après abandon</span><b className={'num ' + (abandonment.balance < 0 ? 'neg' : '')}>{balance(abandonment.balance)}</b></div>
       </div>
       <div className="acts">
         <button className="btn danger block" disabled={busy} onClick={() => void run({ name: 'resign', id: game.id, ply })}>Abandonner la partie</button>

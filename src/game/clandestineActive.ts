@@ -1,16 +1,17 @@
 import { CLANDESTINE_DAY, CLANDESTINE_TIERS, MAX_CLANDESTINE_GAP_MS, createClandestineMatch, drawClandestineGapMs,
   type ClandestineActiveMatch, type ClandestineMatch, type ClandestineSchedule } from './clandestine'
+import { remainingSuspension, SUSPENSION_MESSAGE } from './abandonment'
 import { matchBot } from './config'
 import { equippedKing, deployable, seededRandom } from './economy'
 import { validLineup } from './match'
 import type { Save } from './model'
 import { otherSide } from './hourglass'
 
-export const FORFEIT_REASON = 'Forfait · retard'
-export const ACTIVE_INCIDENT = 'Annulation · incident technique'
+export { ACTIVE_INCIDENT, FORFEIT_REASON } from './clandestine'
 export const ACTIVE_MIN_ELO = CLANDESTINE_TIERS[0][0]
 
 export function activeBlock(save: Save, now: number, cooldown: number, passiveProtected: boolean) {
+  if (remainingSuspension(save, now)) return SUSPENSION_MESSAGE
   if (save.clandestineEntry) return 'Une clandestine est déjà réservée.'
   if (passiveProtected) return 'Une clandestine passive est déjà révélée.'
   if (save.game) return 'Une partie est déjà en cours.'

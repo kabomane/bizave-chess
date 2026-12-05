@@ -127,6 +127,7 @@ export interface Profile {
   dailyReward?: DailyReward
   stats: Stats
   history: History[]
+  suspendedUntil?: number
   lastSummary: Summary | null
   elo: number
   eloPeak: number

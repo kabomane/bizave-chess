@@ -8,6 +8,7 @@ const active = await vite.ssrLoadModule('/src/game/clandestineActive.ts')
 const market = await vite.ssrLoadModule('/src/game/clandestine.ts')
 const hourglass = await vite.ssrLoadModule('/src/game/hourglass.ts')
 const match = await vite.ssrLoadModule('/src/game/match.ts')
+const { previewAbandonment } = await vite.ssrLoadModule('/src/game/abandonment.ts')
 const config = await vite.ssrLoadModule('/src/game/config.ts')
 const { seededRandom } = await vite.ssrLoadModule('/src/game/economy.ts')
 const { emptyTileCollection } = await vite.ssrLoadModule('/src/game/boardTiles.ts')
@@ -144,6 +145,24 @@ test('la prime active remplace la prime solo ; abandon, nul et défaite restent 
     assert.equal(summary.total, won - penalty)
     assert.equal(summary.kind, 'clandestineActive')
     assert.equal(summary.timer, undefined)
+    assert.equal(save.suspendedUntil, reason === 'Abandon' ? now + 1 + 60_000 : undefined)
     assert.equal(save.pieces.filter(piece => piece.status === 'reserve').length, 15)
   }
+})
+
+test('la moitié des frais impairs est arrondie avant le facteur et la dette est conservée', () => {
+  const save = profile()
+  save.history = [{ why: 'Abandon' }, { why: 'Abandon' }]
+  const game = match.beginMatch(save, 'third-resign', now, seededRandom(42),
+    { side: 'w', bot: config.matchBot(1000), seed: 11, fees: 101, theme: save.boardCollection.equipped, lineup: match.validLineup(save) })
+
+  const preview = previewAbandonment(save, game)
+  const receipt = match.settleMatch(save, game, 'loss', 'Abandon', now)
+  assert.deepEqual([preview.count, preview.multiplier, preview.penalty], [3, 6, 306])
+  assert.equal(receipt.penalty, 306)
+  assert.equal(receipt.total, preview.total)
+  assert.equal(save.coins, -276)
+  assert.equal(save.coins, preview.balance)
+  assert.equal(save.suspendedUntil, now + 6 * 60_000)
+  assert.match(active.activeBlock(save, now, 0, false), /Suspension/)
 })

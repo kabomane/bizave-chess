@@ -2,11 +2,13 @@ import { ACTIVE_INCIDENT, FORFEIT_REASON } from '../game/clandestineActive'
 import { VARIANTS } from '../game/config'
 import type { Summary as Receipt } from '../game/model'
 import { useApp } from '../ui/context'
+import { formatSuspension, useMatchSuspension } from '../ui/matchSuspension'
 import { malusText, percent, PieceArt, PieceStack, signed } from '../ui/primitives'
 import { MoveList } from './GameView'
 
 export function Summary({ receipt, back }: { receipt: Receipt; back: () => void }) {
-  const { go } = useApp()
+  const { go, save } = useApp()
+  const suspension = useMatchSuspension(receipt.kind ? undefined : save.suspendedUntil)
   if (receipt.kind === 'clandestineActive' && (receipt.why === ACTIVE_INCIDENT || receipt.why === FORFEIT_REASON)) {
     const forfeited = receipt.why === FORFEIT_REASON
     return <><div className="result">
@@ -77,7 +79,11 @@ export function Summary({ receipt, back }: { receipt: Receipt; back: () => void 
           <div className="moves num"><MoveList notation={receipt.notation} /></div>
         </details>}
         <div className="mt-[22px] grid grid-cols-[1fr_1.4fr] gap-2.5">
-          <button className="btn line" onClick={back}>Terminer</button><button className="btn ink" onClick={() => go(receipt.kind ? 'home' : 'prep')}>{receipt.kind ? 'Accueil' : 'Rejouer'}</button>
+          <button className="btn line" onClick={back}>Terminer</button>
+          <button className="btn ink" disabled={suspension > 0} data-suspended={suspension > 0 || undefined}
+            onClick={() => go(receipt.kind ? 'home' : 'prep')}>
+            {receipt.kind ? 'Accueil' : 'Rejouer'}{suspension > 0 && <span className="num">{formatSuspension(suspension)}</span>}
+          </button>
         </div>
       </div>
     </div>

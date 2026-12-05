@@ -8,6 +8,8 @@ export const CLANDESTINE_NOTICE = 25 * 60_000
 export const CLANDESTINE_BET_LEAD = 2 * 60_000
 export const MAX_CLANDESTINE_GAP_MS = 60 * 60_000
 export const CLANDESTINE_MIN_MOVE_MS = 500
+export const FORFEIT_REASON = 'Forfait · retard'
+export const ACTIVE_INCIDENT = 'Annulation · incident technique'
 export const SPORT_VERSION = 3
 export const isObsoleteSport = (version?: number) => (version ?? 0) < SPORT_VERSION
 export const CLANDESTINE_TIERS = [[1000, 1199], [1200, 1399], [1400, 1599], [1600, 1799], [1800, 2000]] as const

@@ -8,6 +8,7 @@ import {
 const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false, watch: null } })
 after(() => vite.close())
 const { beginMatch, playMove, readyMatch, settleMatch } = await vite.ssrLoadModule('/src/game/match.ts')
+const { previewAbandonment } = await vite.ssrLoadModule('/src/game/abandonment.ts')
 
 test('le catalogue applique les tarifs et pourcentages aux deux teintes', () => {
   assert.equal(Object.keys(TILE_CATALOG).length, 36)
@@ -83,6 +84,23 @@ test('la capture sur la dalle adverse rapporte au joueur le montant exact du mal
     assert.equal(playMove(save, game, { from: 52, to: d5 }, 3).capture, true) // e4×d5
 
     assert.equal((playerCaptures ? game.botTiles : game.tiles.board)[d5], undefined)
+    const { save: resigningSave, game: resigningGame } = structuredClone({ save, game })
+    resigningGame.tiles.bonuses += tile.bonus // Prime personnelle, cumulée avec la prime adverse éventuelle.
+    if (!playerCaptures) resigningGame.captures.push({ t: 'p', v: 'bois' })
+    resigningGame.plastic = 1
+    const preview = previewAbandonment(resigningSave, resigningGame)
+    const abandoned = settleMatch(resigningSave, resigningGame, 'loss', 'Abandon', 4)
+    assert.deepEqual(abandoned.tiles, {
+      bonuses: 0, penalties: game.tiles.penalties, destroyed: game.tiles.destroyed, lostValue: game.tiles.lostValue,
+    })
+    assert.ok(abandoned.capGain > 0)
+    assert.ok(abandoned.malusLoss > 0)
+    assert.equal(abandoned.collGain, 0)
+    assert.equal(abandoned.total, abandoned.capGain - abandoned.malusLoss - game.bot.reward - abandoned.tiles.penalties)
+    assert.equal(abandoned.total, preview.total)
+    assert.equal(resigningSave.coins, preview.balance)
+    assert.deepEqual(resigningSave.boardTiles, save.boardTiles)
+
     const receipt = settleMatch(save, game, 'draw', 'Pat', 4)
     assert.equal(receipt.tiles.bonuses, playerCaptures ? tile.penalty : 0)
     assert.equal(receipt.tiles.penalties, playerCaptures ? 0 : tile.penalty)

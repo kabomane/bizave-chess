@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { PieceType } from '../chess/engine'
+import { abandonmentStreak, SUSPENSION_MESSAGE } from '../game/abandonment'
 import { ACTIVE_MIN_ELO } from '../game/clandestineActive'
 import { BACK_RANK, collectionRate, CONFIG, cost, eloAfter, FILES, isCollection, kingPrize, matchBot, NAMES, plasticPercent, SLOTS, VARIANTS } from '../game/config'
 import { equippedKing, inventoryValue, reserve } from '../game/economy'
@@ -10,6 +11,7 @@ import { tileSurface } from '../ui/BoardTile'
 import { Header, useApp } from '../ui/context'
 import { FullScreen } from '../ui/FullScreen'
 import { KingPicker } from '../ui/KingPicker'
+import { formatSuspension, useMatchSuspension } from '../ui/matchSuspension'
 import { Icon, malusText, percent, PieceArt, Price, signed } from '../ui/primitives'
 import { ActiveRegistration } from './Clandestine'
 import { TileEditor } from './TileEditor'
@@ -17,6 +19,7 @@ import { TimerEquipment } from './TimerShop'
 
 export function Play() {
   const { save, go } = useApp()
+  const suspension = useMatchSuspension(save.suspendedUntil)
   const bot = matchBot(save.elo)
   const showClandestine = save.elo >= ACTIVE_MIN_ELO
   const soloLocked = !!save.clandestineEntry
@@ -28,7 +31,7 @@ export function Play() {
     { label: 'Victoire', result: 'win', reward: bot.reward },
     { label: 'Nulle', result: 'draw' },
     { label: 'Défaite', result: 'loss' },
-    { label: 'Abandon', result: 'loss', reward: -bot.reward },
+    { label: 'Abandon', result: 'loss', reward: -bot.reward * abandonmentStreak(save.history).multiplier },
   ] as const
 
   return <div className="play-menu" data-clandestine={showClandestine || undefined}>
@@ -53,12 +56,14 @@ export function Play() {
           </div>
           <span className="play-mode-icon"><Icon name="play" /></span>
         </div>
-        <button className="btn ink block" type="button" disabled={soloLocked} onClick={() => go('prep')}>
-          Préparer l’armée
+        <button className="btn ink block" type="button" disabled={soloLocked || suspension > 0}
+          data-suspended={suspension > 0 || undefined} onClick={() => go('prep')}>
+          Préparer l’armée{suspension > 0 && <span className="num">{formatSuspension(suspension)}</span>}
         </button>
-        {soloLocked && <p className="play-mode-status">Solo indisponible pendant ta réservation.</p>}
+        {suspension > 0 ? <p className="play-mode-status">{SUSPENSION_MESSAGE}</p>
+          : soloLocked && <p className="play-mode-status">Solo indisponible pendant ta réservation.</p>}
       </section>
-      {showClandestine && <ActiveRegistration />}
+      {showClandestine && <ActiveRegistration suspension={suspension} />}
       <details className="card play-details">
         <summary>Gains et Elo en solo <Icon name="chev" /></summary>
         <div className="play-details-body">
@@ -89,6 +94,7 @@ const presets: [Preset, string, string][] = [
 
 export function Prep({ clandestineBack }: { clandestineBack?: () => void } = {}) {
   const { save, busy, run, go, clearError } = useApp()
+  const suspension = useMatchSuspension(clandestineBack ? undefined : save.suspendedUntil)
   const [matchId] = useState(randomId)
   const [selected, select] = useState<string | null>(null)
   const [editingTiles, editTiles] = useState(false)
@@ -163,7 +169,13 @@ export function Prep({ clandestineBack }: { clandestineBack?: () => void } = {})
         {plastic > 0 && <div className="engaged-rare"><PieceArt type="p" variant="plastique" /><span>{plastic} {plastic === 1 ? 'pièce' : 'pièces'} en plastique · gains <b className="neg">{malusText(plasticPercent(plastic))}</b></span></div>}
         <p className="hint">Ta couleur est tirée au sort au lancement. Toute pièce capturée est perdue définitivement.</p>
         <div className="prep-dock-space h-24" />
-        <div className="dock"><div className="in"><button className="btn ink block" disabled={busy || !!save.clandestineEntry} onClick={clandestineBack ?? (() => void run({ name: 'start', id: matchId }))}>{clandestineBack ? 'Valider la composition' : save.clandestineEntry ? 'Solo verrouillé' : 'Commencer la partie'}</button></div></div>
+        <div className="dock"><div className="in">
+          <button className="btn ink block" disabled={busy || !!save.clandestineEntry || suspension > 0} data-suspended={suspension > 0 || undefined}
+            onClick={clandestineBack ?? (() => void run({ name: 'start', id: matchId }))}>
+            {clandestineBack ? 'Valider la composition' : save.clandestineEntry ? 'Solo verrouillé' : 'Commencer la partie'}
+            {suspension > 0 && <span className="num">{formatSuspension(suspension)}</span>}
+          </button>
+        </div></div>
       </div>
     </div>
     {slot && slot[1] !== 'k' && <SlotView square={slot[0]} type={slot[1]} close={() => select(null)} shop={() => go('shop', 'atelier')} />}

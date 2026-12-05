@@ -37,6 +37,16 @@
   background: var(--sunk);
 }
 .play-mode .btn { height: auto; min-height: 48px; padding: 10px 12px; line-height: 1.25; }
+.btn[data-suspended]:disabled {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 48px;
+  padding: 10px 12px;
+  background: var(--sunk);
+  color: var(--ink2);
+  opacity: 1;
+}
+.btn[data-suspended] .num { white-space: nowrap; }
 .play-mode .play-mode-status { margin: -6px 0 0; color: var(--ink2); font-size: 13px; }
 
 .play-details summary {

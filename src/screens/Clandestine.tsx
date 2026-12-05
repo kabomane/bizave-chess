@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Color, PieceType } from '../chess/engine'
 import engine from '../chess/engine'
+import { SUSPENSION_MESSAGE } from '../game/abandonment'
 import { TIER_NAMES, type MarketTotals, type PublicClandestineMatch } from '../game/clandestine'
 import { activeBlock, activeOpponent } from '../game/clandestineActive'
 import { equippedKing, inventoryValue } from '../game/economy'
@@ -13,6 +14,7 @@ import { ArmyStrip } from '../ui/ArmyStrip'
 import { useApp } from '../ui/context'
 import { pieceMotion } from '../ui/Board'
 import { tileLabel, tileSurface } from '../ui/BoardTile'
+import { formatSuspension, useMatchSuspension } from '../ui/matchSuspension'
 import { formatCoins, Icon, PieceArt, Price, Section } from '../ui/primitives'
 
 export const PREPARE_ACTIVE = 'prepare-active'
@@ -71,7 +73,7 @@ export function Clandestine() {
   </section>
 }
 
-export function ActiveRegistration() {
+export function ActiveRegistration({ suspension }: { suspension: number }) {
   const matches = useLiveQuery(readClandestine, [])
   const cooldown = useLiveQuery(readActiveCooldown, [])
   const { openClandestine, save } = useApp()
@@ -79,7 +81,8 @@ export function ActiveRegistration() {
   const id = save.clandestineEntry
   const reservation = matches?.find(match => match.id === id)
   const protectedPassive = !!matches?.some(match => !match.fighter && match.phase !== 'settled')
-  const block = id ? undefined : activeBlock(save, now, cooldown ?? 0, protectedPassive)
+  const suspended = !id && suspension > 0
+  const block = id ? undefined : suspended ? SUSPENSION_MESSAGE : activeBlock(save, now, cooldown ?? 0, protectedPassive)
   const coolingDown = block === 'Le délai réglementaire est en cours.'
 
   return <section className="card play-mode" aria-labelledby="play-clandestine">
@@ -91,9 +94,10 @@ export function ActiveRegistration() {
       </div>
       <span className="play-mode-icon"><Icon name="clock" /></span>
     </div>
-    <button className="btn line block" type="button" disabled={!id && (!matches || cooldown === undefined || !!block)}
+    <button className="btn line block" type="button" disabled={!id && (!matches || cooldown === undefined || !!block)} data-suspended={suspended || undefined}
       onClick={() => openClandestine(id ?? PREPARE_ACTIVE)}>
       {id ? 'Ouvrir le salon'
+        : suspended ? <>Participer à une clandestine <span className="num">{formatSuspension(suspension)}</span></>
         : coolingDown ? <>Disponible dans <span className="num">{countdown((cooldown ?? 0) - now)}</span></>
         : 'Participer à une clandestine'}
     </button>
@@ -141,6 +145,7 @@ export function ClandestinePage({ id }: { id: string }) {
 
 function ActivePreparation() {
   const { save, busy, run, go, openClandestine } = useApp()
+  const suspension = useMatchSuspension(save.suspendedUntil)
   const [id] = useState(randomId)
   const [minutes, setMinutes] = useState(10)
   const { tier, bot } = activeOpponent(save.elo)
@@ -163,14 +168,18 @@ function ActivePreparation() {
       </ArmyStrip>
       <form className="card clandestine-market" onSubmit={async event => {
         event.preventDefault()
+        if (suspension > 0) return
         if ((await run({ name: 'clandestineActiveRegister', id, minutes })).changed) openClandestine(id)
       }}>
         <label className="clandestine-pool" htmlFor="active-departure"><span>Départ dans</span><strong className="num">{minutes} min</strong></label>
         <input id="active-departure" className="clandestine-range" type="range" min={10} max={25} value={minutes}
           onChange={event => setMinutes(Number(event.target.value))} />
         <p className="hint">Ta présence sera confirmée automatiquement si tu es dans le salon pendant les deux dernières minutes. Les pièces capturées sont perdues.
-          En cas de victoire, tu remportes les frais des mises. Un abandon en jeu coûte la moitié de ces frais.</p>
-        <button className="btn ink block" type="submit" disabled={busy || count !== 15}>Réserver ma rencontre</button>
+          En cas de victoire, tu remportes les frais des mises. La pénalité de base d’un abandon vaut la moitié de ces frais, arrondie au jeton supérieur.
+          Elle augmente à chaque abandon consécutif.</p>
+        <button className="btn ink block" type="submit" disabled={busy || count !== 15 || suspension > 0} data-suspended={suspension > 0 || undefined}>
+          Réserver ma rencontre{suspension > 0 && <span className="num">{formatSuspension(suspension)}</span>}
+        </button>
       </form>
     </div>
   </div>

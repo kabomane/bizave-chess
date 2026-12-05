@@ -7,6 +7,7 @@ import { createServer } from 'vite'
 const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false, watch: null } })
 const storage = await vite.ssrLoadModule('/src/storage/database.ts')
 const match = await vite.ssrLoadModule('/src/game/match.ts')
+const { previewAbandonment } = await vite.ssrLoadModule('/src/game/abandonment.ts')
 const { hourglassDeadline } = await vite.ssrLoadModule('/src/game/hourglass.ts')
 const { CLANDESTINE_DAY, createClandestineMatch } = await vite.ssrLoadModule('/src/game/clandestine.ts')
 const { default: engine } = await vite.ssrLoadModule('/src/chess/engine.js')
@@ -31,13 +32,87 @@ async function prepareDay(t, day) {
 }
 
 async function register(id) {
-  assert.equal((await storage.commit({ name: 'clandestineActiveRegister', id, minutes: 10 })).changed, true)
+  const result = await storage.commit({ name: 'clandestineActiveRegister', id, minutes: 10 })
+  assert.equal(result.changed, true, result.message)
   return records.get(id)
 }
 
 async function checkIn(id) {
   assert.equal((await storage.commit({ name: 'clandestineActiveCheckIn', id })).changed, true)
 }
+
+test('l’abandon est atomique et le verrou rejette les deux démarrages jusqu’à l’expiration', async t => {
+  const day = 20998
+  const start = day * CLANDESTINE_DAY + 12 * 60 * minute
+  const setTime = await prepareDay(t, day)
+  const initial = await storage.readSave()
+  assert.equal(initial.suspendedUntil, undefined)
+
+  const id = 'solo-abandon'
+  assert.equal((await storage.commit({ name: 'start', id })).changed, true)
+  await storage.commit({ name: 'ready', id, ply: 0 })
+  const running = await storage.readSave()
+  const preview = previewAbandonment(running, running.game)
+  const resign = { name: 'resign', id, ply: 0 }
+  const attempts = await Promise.all([storage.commit(resign), storage.commit(resign)])
+  const [closure] = attempts.filter(attempt => attempt.changed)
+  assert.equal(attempts.filter(attempt => attempt.changed).length, 1)
+  assert.equal(closure.summary.penalty, running.game.bot.reward)
+  assert.equal(closure.summary.total, preview.total)
+  assert.equal((await db.table('ledger').toArray()).filter(entry => entry.reference === id).length, 1)
+
+  const settled = await storage.readSave()
+  assert.equal(settled.coins, preview.balance)
+  assert.equal(settled.game, null)
+  assert.equal(settled.history.filter(entry => entry.id === id).length, 1)
+  assert.equal(settled.suspendedUntil, start + minute)
+  await storage.initialize()
+  assert.equal((await storage.readSave()).suspendedUntil, settled.suspendedUntil)
+
+  setTime(settled.suspendedUntil - 1)
+  const solo = { name: 'start', id: 'solo-after' }
+  const active = { name: 'clandestineActiveRegister', id: 'active-during-suspension', minutes: 10 }
+  for (const command of [solo, active]) {
+    const result = await storage.commit(command)
+    assert.equal(result.changed, false)
+    assert.match(result.message, /Suspension/)
+  }
+  assert.equal(await records.get(active.id), undefined)
+  const blocked = await storage.readSave()
+  assert.equal(blocked.game, null)
+  assert.equal(blocked.coins, settled.coins)
+  assert.deepEqual(blocked.pieces, settled.pieces)
+
+  setTime(settled.suspendedUntil)
+  assert.equal((await storage.commit(solo)).changed, true)
+  await storage.commit({ name: 'ready', id: solo.id, ply: 0 })
+  const secondGame = (await storage.readSave()).game
+  const second = await storage.commit({ name: 'resign', id: solo.id, ply: 0 })
+  assert.equal(second.summary.penalty, 2 * secondGame.bot.reward)
+  const afterSecond = await storage.readSave()
+  assert.equal(afterSecond.suspendedUntil, settled.suspendedUntil + 2 * minute)
+  setTime(afterSecond.suspendedUntil)
+  assert.equal((await storage.commit(active)).changed, true)
+})
+
+test('la clandestine active débite le montant prévisionnel et conserve son délai réglementaire', async t => {
+  const setTime = await prepareDay(t, 20999)
+  const entry = await register('active-resign')
+  setTime(entry.betCloseAt)
+  await checkIn(entry.id)
+  setTime(entry.startAt)
+  await storage.synchronizeClandestine()
+  const live = await storage.readSave()
+  const preview = previewAbandonment(live, live.game)
+  const resignation = await storage.commit({ name: 'resign', id: entry.id, ply: 0 })
+  assert.equal(resignation.summary.penalty, preview.penalty)
+  assert.equal(resignation.summary.total, preview.total)
+  const settled = await storage.readSave()
+  assert.equal(settled.coins, preview.balance)
+  assert.equal(settled.suspendedUntil, entry.startAt + minute)
+  assert.equal(settled.clandestineEntry, undefined)
+  assert.ok(await storage.readActiveCooldown() > settled.suspendedUntil)
+})
 
 test('acheter une pièce moins chère laisse les quinze pièces d’origine engagées au départ', async t => {
   const setTime = await prepareDay(t, 21000)

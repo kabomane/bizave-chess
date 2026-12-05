@@ -1,6 +1,7 @@
 import { thinkingDelay } from '../chess/automate'
 import engine, { type Color, type Position, type Promotion } from '../chess/engine'
 import { captureSquare, moveMarker } from '../chess/moveSquares'
+import { ABANDONMENT_REASON, previewAbandonment } from './abandonment'
 import type { BoardTheme } from './boardThemes'
 import { rollBotAppearance } from './botAppearance'
 import { applyTileCapture, createMatchTiles, matchTiles, TILE_CATALOG } from './boardTiles'
@@ -206,20 +207,22 @@ export function activeBotDue(game: Game) {
   return game.clandestine!.hourglass.since + thinkingDelay(structuredClone(game.pos), seededRandom(botTurnSeed(game) ^ 0x2c1b3c6d))
 }
 
-export const abandonmentPenalty = (game: Game) => game.clandestine ? Math.ceil(game.clandestine.fees / 2) : game.bot.reward
-
 export function settleMatch(save: Save, game: Game, result: Result, why: string, now: number): Summary {
+  const abandonment = why === ABANDONMENT_REASON ? previewAbandonment(save, game) : undefined
+  const suspendedUntil = abandonment && now + abandonment.durationMs
+  if (abandonment && ![abandonment.penalty, abandonment.total, abandonment.balance, suspendedUntil].every(Number.isSafeInteger)) {
+    throw new RangeError('Sanction d’abandon hors capacité.')
+  }
   stopClocks(game.clocks, now)
-  const capGain = captureValue(game)
+  const capGain = abandonment?.capGain ?? captureValue(game)
   const winGain = result === 'win' ? game.clandestine?.fees ?? game.bot.reward : 0
   const base = capGain + winGain
-  const resigned = why === 'Abandon'
-  const coll = resigned ? 0 : liveCollection(game, save.pieces)
+  const coll = abandonment ? 0 : liveCollection(game, save.pieces)
   const collGain = Math.round(base * coll / 100)
-  const malusLoss = plasticLoss(base, game.plastic)
-  const penalty = resigned ? abandonmentPenalty(game) : 0
+  const malusLoss = abandonment?.malusLoss ?? plasticLoss(base, game.plastic)
+  const penalty = abandonment?.penalty ?? 0
   const tiles = game.tiles && {
-    bonuses: game.tiles.bonuses, penalties: game.tiles.penalties, destroyed: game.tiles.destroyed, lostValue: game.tiles.lostValue,
+    bonuses: abandonment ? 0 : game.tiles.bonuses, penalties: game.tiles.penalties, destroyed: game.tiles.destroyed, lostValue: game.tiles.lostValue,
   }
   let kingFinish: Summary['kingFinish']
   const equipped = game.kingFinish
@@ -235,7 +238,7 @@ export function settleMatch(save: Save, game: Game, result: Result, why: string,
       king.kingStreak = streak
     }
   }
-  const preTimerTotal = base + collGain - malusLoss - penalty + (kingFinish?.bonus ?? 0) + (tiles ? tiles.bonuses - tiles.penalties : 0)
+  const preTimerTotal = abandonment?.total ?? base + collGain - malusLoss + (kingFinish?.bonus ?? 0) + (tiles ? tiles.bonuses - tiles.penalties : 0)
   const ownClock = game.clocks[game.me]
   const timer = ownClock ? settleTimer(save, ownClock, result, preTimerTotal, result === 'loss' && why === TIMEOUT_REASON) : undefined
   const total = preTimerTotal + (timer?.bonus ?? 0)
@@ -256,6 +259,7 @@ export function settleMatch(save: Save, game: Game, result: Result, why: string,
   }
   if (game.clandestine && !Number.isSafeInteger(save.coins + total)) throw new Error('Solde clandestin hors capacité.')
   save.coins += total
+  if (suspendedUntil !== undefined) save.suspendedUntil = suspendedUntil
   const stats = save.stats
   stats.games++
   stats[{ win: 'wins', loss: 'losses', draw: 'draws' }[result] as 'wins' | 'losses' | 'draws']++
